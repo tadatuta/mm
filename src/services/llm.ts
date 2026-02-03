@@ -272,18 +272,17 @@ export class LlmService {
       ${TELEGRAM_FORMATTING_CONTEXT}
     `;
 
-    try {
-      logger.debug('Generating summary for session');
-      const response = await this.provider.chat(
-        [{ role: 'user', content: prompt }],
-        { temperature: 0.5 }
-      );
+    logger.debug('Generating summary for session');
+    const response = await this.provider.chat(
+      [{ role: 'user', content: prompt }],
+      { temperature: 0.5 }
+    );
 
-      return response || 'Не удалось сформировать отчет.';
-    } catch (error) {
-      logger.error('Error generating summary:', error);
-      return 'Произошла ошибка при генерации отчета.';
+    if (!response) {
+      throw new Error('Empty response from LLM');
     }
+
+    return response;
   }
 }
 

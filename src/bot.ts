@@ -106,7 +106,9 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
     { role: 'system', content: systemPrompt }
   ];
 
-  const recentMessages = messages.slice(-10);
+  // TODO: подумать про ограничение контекста и формат передачи истории
+  // const recentMessages = messages.slice(-10);
+  const recentMessages = messages;
 
   // Нормализация истории сообщений (merge consecutive roles, strict alternation)
   const history: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];
@@ -296,23 +298,37 @@ bot.callbackQuery("finish_session", async (ctx) => {
   const messages = db.getSessionMessages(sessionDb.id);
   const sessionContext = getSessionContext(sessionDb);
 
-  const summary = await llm.generateSummary(sessionContext.problem || 'Без темы', messages);
+  try {
+    const summary = await llm.generateSummary(sessionContext.problem || 'Без темы', messages);
 
-  // Сохраняем саммари
-  db.addMessage(sessionDb.id, 'assistant', summary, 'Mastermind Summary');
+    // Сохраняем саммари
+    db.addMessage(sessionDb.id, 'assistant', summary, 'Mastermind Summary');
 
-  // Закрываем сессию
-  db.updateSession(sessionDb.id, { status: 'completed' });
+    // Закрываем сессию
+    db.updateSession(sessionDb.id, { status: 'completed' });
 
-  // Удаляем сообщение о загрузке и отправляем итог
-  try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
+    // Удаляем сообщение о загрузке
+    try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
 
-  const summaryChunks = splitMessage(sanitizeForTelegram(summary));
-  for (const chunk of summaryChunks) {
-    await ctx.reply(chunk, { parse_mode: 'Markdown' });
+    // Отправляем итог
+    const summaryChunks = splitMessage(sanitizeForTelegram(summary));
+    for (const chunk of summaryChunks) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' });
+    }
+
+    await ctx.reply("Сессия завершена. Чтобы начать новую, введите /start");
+
+  } catch (error) {
+    logger.error('Error finishing session:', error);
+
+    // Удаляем сообщение о загрузке
+    try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
+
+    // Сообщаем об ошибке и возвращаем кнопки
+    await ctx.reply("Не удалось сформировать итоговый протокол. Пожалуйста, попробуйте еще раз.", {
+      reply_markup: getDiscussionKeyboard(sessionContext.experts as ExpertRole[], sessionContext.currentExpertIndex ?? 0)
+    });
   }
-
-  await ctx.reply("Сессия завершена. Чтобы начать новую, введите /start");
 });
 
 // Обработка динамических callback-ов (ask_expert:Index)
