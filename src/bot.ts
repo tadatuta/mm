@@ -90,15 +90,9 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
   const messages = db.getSessionMessages(sessionDb.id);
 
   // 3. Формируем контекст для LLM
+  const systemPrompt = llm.getExpertGoalPrompt(currentExpert, sessionContext.problem || '');
   const llmMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-    {
-      role: 'system', content: `Ты участвуешь в "Совете директоров". Твоя роль: ${currentExpert.name}. Твоя задача: ${currentExpert.system_prompt}.
-       
-       Контекст проблемы: ${sessionContext.problem}.
-       
-       Веди диалог с пользователем. Если нужно, ссылайся на мнения коллег (других экспертов).
-       Твоя цель - помочь пользователю решить проблему, придерживаясь своей роли.
-       Не пиши "Как [Роль]", просто отвечай.` }
+    { role: 'system', content: systemPrompt }
   ];
 
   const recentMessages = messages.slice(-10);
