@@ -3,7 +3,7 @@ import { config } from './config/env';
 import { db, Session } from './services/database';
 import { llm, ExpertRole } from './services/llm';
 import { logger } from './utils/logger';
-import { splitMessage } from './utils/telegram';
+import { splitMessage, escapeMarkdown, sanitizeForTelegram } from './utils/telegram';
 import OpenAI from 'openai';
 
 // Расширяем контекст (если нужно будет в будущем)
@@ -91,7 +91,9 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
 
   // Сохраняем индекс
   sessionContext.currentExpertIndex = nextIndex;
-  db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
+  const newContextStr = JSON.stringify(sessionContext);
+  db.updateSession(sessionDb.id, { context: newContextStr });
+  sessionDb.context = newContextStr;
 
   logger.debug(`Selected expert: ${currentExpert.name} (index: ${nextIndex})`);
 
@@ -162,7 +164,7 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
   // 5. Отправляем сообщение с кнопками управления
   const keyboard = getDiscussionKeyboard(experts, nextIndex);
 
-  const fullResponse = `*${currentExpert.name}:*\n${response}`;
+  const fullResponse = `*${escapeMarkdown(currentExpert.name)}:*\n${sanitizeForTelegram(response)}`;
   const responseChunks = splitMessage(fullResponse);
 
   for (let i = 0; i < responseChunks.length; i++) {
@@ -214,7 +216,7 @@ bot.command('experts', async (ctx) => {
     const isNext = (ctxData.currentExpertIndex !== undefined) &&
       ((ctxData.currentExpertIndex + 1) % experts.length === idx);
     const indicator = isNext ? " 👈 (следующий)" : "";
-    msg += `${idx + 1}. *${exp.name}*${indicator}\n_${exp.description}_
+    msg += `${idx + 1}. *${escapeMarkdown(exp.name)}*${indicator}\n_${escapeMarkdown(exp.description)}_\n
 
 `;
   });
@@ -240,7 +242,9 @@ bot.callbackQuery("approve_experts", async (ctx) => {
   sessionContext.state = 'DISCUSSION';
   // Инициализируем индекс перед первым экспертом (-1)
   sessionContext.currentExpertIndex = -1;
-  db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
+  const newContextStr = JSON.stringify(sessionContext);
+  db.updateSession(sessionDb.id, { context: newContextStr });
+  sessionDb.context = newContextStr;
 
   try {
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
@@ -303,7 +307,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
   // Удаляем сообщение о загрузке и отправляем итог
   try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
 
-  const summaryChunks = splitMessage(summary);
+  const summaryChunks = splitMessage(sanitizeForTelegram(summary));
   for (const chunk of summaryChunks) {
     await ctx.reply(chunk, { parse_mode: 'Markdown' });
   }
@@ -357,7 +361,7 @@ bot.on('message:text', async (ctx) => {
 
     let responseText = "Я подобрал для вас следующую команду:\n\n";
     experts.forEach((exp: ExpertRole, index: number) => {
-      responseText += `${index + 1}. *${exp.name}* — ${exp.description}\n`;
+      responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
     });
 
     const keyboard = new InlineKeyboard()
@@ -369,10 +373,14 @@ bot.on('message:text', async (ctx) => {
     sessionContext.state = 'APPROVING_EXPERTS';
     sessionContext.experts = experts;
     sessionContext.problem = ctx.message.text;
+    const newContextStr = JSON.stringify(sessionContext);
+    const newTitle = ctx.message.text.substring(0, 50) + '...';
     db.updateSession(sessionDb.id, {
-      context: JSON.stringify(sessionContext),
-      title: ctx.message.text.substring(0, 50) + '...'
+      context: newContextStr,
+      title: newTitle
     });
+    sessionDb.context = newContextStr;
+    sessionDb.title = newTitle;
 
     db.addMessage(sessionDb.id, 'assistant', responseText);
     await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
@@ -382,11 +390,13 @@ bot.on('message:text', async (ctx) => {
     try {
       const newExperts = await llm.refineExperts(sessionContext.experts, ctx.message.text);
       sessionContext.experts = newExperts;
-      db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
+      const newContextStr = JSON.stringify(sessionContext);
+      db.updateSession(sessionDb.id, { context: newContextStr });
+      sessionDb.context = newContextStr;
 
       let responseText = "Обновленный состав команды:\n\n";
       newExperts.forEach((exp: ExpertRole, index: number) => {
-        responseText += `${index + 1}. *${exp.name}* — ${exp.description}\n`;
+        responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
       });
 
       const keyboard = new InlineKeyboard()

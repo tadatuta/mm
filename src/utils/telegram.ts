@@ -56,3 +56,47 @@ export function splitMessage(text: string, limit: number = 4096): string[] {
 
     return chunks;
 }
+
+/**
+ * Escapes special characters for Telegram's Markdown (legacy) parse mode.
+ * Characters escaped: _ * [ ] ` \
+ */
+export function escapeMarkdown(text: string): string {
+    if (!text) return '';
+    return text.replace(/([_*\[\]`\\])/g, '\\$1');
+}
+
+/**
+ * Sanitizes LLM-generated text (CommonMark) for Telegram's Markdown (legacy) parse mode.
+ * 1. Preserves fenced code blocks and inline code.
+ * 2. Preserves standard Markdown links.
+ * 3. Converts **bold** to *bold*.
+ * 4. Escapes special characters in regular text portions.
+ */
+export function sanitizeForTelegram(text: string): string {
+    if (!text) return '';
+
+    // Split by code blocks, inline code, or links
+    // Capturing group in split includes the separator in the result array
+    const parts = text.split(/(```[\s\S]*?```|`[^`]+`|\[[^\]]+\]\([^\)]+\))/g);
+
+    return parts.map(part => {
+        // If it looks like code or a link, return as is
+        if (part.startsWith('```') || part.startsWith('`') || (part.startsWith('[') && part.includes(']('))) {
+            return part;
+        }
+
+        // Otherwise sanitize regular text
+        let sanitized = part;
+
+        // Convert **bold** to *bold*
+        sanitized = sanitized.split('**').join('*');
+
+        // Escape special chars that might confuse the parser
+        // We escape: _ (to avoid partial italics), [ ] (to avoid broken links)
+        // We preserve * checks because we just converted ** to * and we want bold to work
+        sanitized = sanitized.replace(/([_\[\]])/g, '\\$1');
+
+        return sanitized;
+    }).join('');
+}
