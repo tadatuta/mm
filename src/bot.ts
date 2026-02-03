@@ -71,6 +71,59 @@ function getDiscussionKeyboard(experts: ExpertRole[], currentExpertIndex: number
   return keyboard;
 }
 
+// Helper to process LLM result (extracted)
+async function processExpertSuggestionResult(ctx: MyContext, sessionDb: Session, result: any, problemDescription: string) {
+  const sessionContext = getSessionContext(sessionDb);
+
+  if (result.questions && result.questions.length > 0) {
+    // LLM задала уточняющие вопросы
+    let responseText = "Чтобы подобрать идеальную команду, мне нужно немного больше деталей:\n\n";
+    result.questions.forEach((q: string) => {
+      responseText += `❓ ${q}\n`;
+    });
+
+    // Сохраняем накопленный контекст
+    sessionContext.problem = problemDescription;
+    const newContextStr = JSON.stringify(sessionContext);
+    db.updateSession(sessionDb.id, { context: newContextStr });
+    sessionDb.context = newContextStr;
+
+    db.addMessage(sessionDb.id, 'assistant', responseText);
+    await ctx.reply(responseText);
+
+  } else {
+    // Эксперты подобраны
+    const experts = result.experts;
+
+    let responseText = "Я подобрал для вас следующую команду:\n\n";
+    experts.forEach((exp: ExpertRole, index: number) => {
+      responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
+    });
+
+    const keyboard = new InlineKeyboard()
+      .text("✅ Утвердить состав", "approve_experts")
+      .row()
+      .text("🔄 Пересобрать", "regenerate_experts")
+      .text("✏️ Редактировать", "edit_experts_hint");
+
+    sessionContext.state = 'APPROVING_EXPERTS';
+    sessionContext.experts = experts;
+    sessionContext.problem = problemDescription; // Фиксируем полное описание
+    const newContextStr = JSON.stringify(sessionContext);
+    const newTitle = problemDescription.substring(0, 50) + '...';
+
+    db.updateSession(sessionDb.id, {
+      context: newContextStr,
+      title: newTitle
+    });
+    sessionDb.context = newContextStr;
+    sessionDb.title = newTitle;
+
+    db.addMessage(sessionDb.id, 'assistant', responseText);
+    await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
+  }
+}
+
 async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpertIndex?: number) {
   logger.info(`Running discussion turn for session ${sessionDb.id}`, { forceExpertIndex });
   const sessionContext = getSessionContext(sessionDb);
@@ -188,6 +241,15 @@ bot.command('start', async (ctx) => {
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
 
+  // 1. Проверяем и закрываем активную сессию, если есть
+  const currentSession = db.getActiveSession(user.id);
+  if (currentSession) {
+    logger.info('Closing previous active session on /start', { sessionId: currentSession.id });
+    db.updateSession(currentSession.id, { status: 'completed' });
+    // Можно отправить уведомление, но /start подразумевает "с чистого листа", так что можно молча.
+  }
+
+  // 2. Создаем новую
   const sessionDb = db.createSession(user.id, 'New Mastermind Session');
 
   const initialContext = { state: 'WAITING_FOR_PROBLEM', experts: [] };
@@ -261,7 +323,29 @@ bot.callbackQuery("approve_experts", async (ctx) => {
 
 bot.callbackQuery("regenerate_experts", async (ctx) => {
   logger.info('Callback: regenerate_experts');
-  await ctx.answerCallbackQuery({ text: "Функция пересборки будет доступна в следующем обновлении!", show_alert: true });
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+  const sessionDb = db.getActiveSession(user.id);
+  if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
+
+  const sessionContext = getSessionContext(sessionDb);
+  const problem = sessionContext.problem;
+
+  if (!problem) {
+    return await ctx.answerCallbackQuery("Сначала опишите задачу.");
+  }
+
+  await ctx.answerCallbackQuery("Пересобираю команду...");
+  await ctx.reply("⏳ Ищу новых экспертов...");
+
+  try {
+    const result = await llm.suggestExperts(problem);
+    // Для разнообразия можно было бы добавить флаг в LLM сервис "избегай этих ролей", но пока просто повторный запрос
+    await processExpertSuggestionResult(ctx, sessionDb, result, problem);
+  } catch (error) {
+    logger.error('Error regenerating experts:', error);
+    await ctx.reply("Произошла ошибка при пересборке.");
+  }
 });
 
 bot.callbackQuery("edit_experts_hint", async (ctx) => {
@@ -379,54 +463,9 @@ bot.on('message:text', async (ctx) => {
     const fullProblemDescription = previousProblem ? `${previousProblem}\n\n${ctx.message.text}` : ctx.message.text;
 
     const result = await llm.suggestExperts(fullProblemDescription);
+    await ctx.reply('Подбираю экспертов...');
+    await processExpertSuggestionResult(ctx, sessionDb, result, fullProblemDescription);
 
-    if (result.questions && result.questions.length > 0) {
-      // LLM задала уточняющие вопросы
-      let responseText = "Чтобы подобрать идеальную команду, мне нужно немного больше деталей:\n\n";
-      result.questions.forEach((q: string) => {
-        responseText += `❓ ${q}\n`;
-      });
-
-      // Сохраняем накопленный контекст
-      sessionContext.problem = fullProblemDescription;
-      const newContextStr = JSON.stringify(sessionContext);
-      db.updateSession(sessionDb.id, { context: newContextStr });
-      sessionDb.context = newContextStr;
-
-      db.addMessage(sessionDb.id, 'assistant', responseText);
-      await ctx.reply(responseText);
-
-    } else {
-      // Эксперты подобраны
-      const experts = result.experts;
-      await ctx.reply('Подбираю экспертов...');
-
-      let responseText = "Я подобрал для вас следующую команду:\n\n";
-      experts.forEach((exp: ExpertRole, index: number) => {
-        responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
-      });
-
-      const keyboard = new InlineKeyboard()
-        .text("✅ Утвердить состав", "approve_experts")
-        .row()
-        .text("🔄 Пересобрать", "regenerate_experts")
-        .text("✏️ Редактировать", "edit_experts_hint");
-
-      sessionContext.state = 'APPROVING_EXPERTS';
-      sessionContext.experts = experts;
-      sessionContext.problem = fullProblemDescription; // Фиксируем полное описание
-      const newContextStr = JSON.stringify(sessionContext);
-      const newTitle = fullProblemDescription.substring(0, 50) + '...';
-      db.updateSession(sessionDb.id, {
-        context: newContextStr,
-        title: newTitle
-      });
-      sessionDb.context = newContextStr;
-      sessionDb.title = newTitle;
-
-      db.addMessage(sessionDb.id, 'assistant', responseText);
-      await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
-    }
 
   } else if (state === 'APPROVING_EXPERTS') {
     await ctx.reply("Понял, вношу правки в состав экспертов...");
