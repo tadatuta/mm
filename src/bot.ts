@@ -11,9 +11,17 @@ type MyContext = Context;
 const bot = new Bot<MyContext>(config.botToken);
 
 // Базовый обработчик ошибок
-bot.catch((err) => {
-  logger.error('Error in bot:', err);
+bot.catch(async (err) => {
+  const ctx = err.ctx;
+  logger.error(`Error while handling update ${ctx.update.update_id}:`, err.error);
+
+  try {
+    await ctx.reply("Произошла ошибка при обработке вашего запроса. Пожалуйста, попробуйте позже.");
+  } catch (e) {
+    logger.error('Could not send error message to user:', e);
+  }
 });
+
 
 // Middleware для регистрации пользователя
 bot.use(async (ctx, next) => {
