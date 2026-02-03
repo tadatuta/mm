@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { logger } from '../utils/logger';
 
 
 // Интерфейсы для типизации данных
@@ -39,6 +40,7 @@ export class DatabaseService {
 
   // Инициализация таблиц
   private init() {
+    logger.info('Initializing database...');
     this.db.pragma('journal_mode = WAL');
 
     this.db.exec(`
@@ -75,33 +77,41 @@ export class DatabaseService {
 
   // --- User Methods ---
   getUser(telegramId: number): User | undefined {
+    logger.debug('getUser', { telegramId });
     const stmt = this.db.prepare('SELECT * FROM users WHERE telegram_id = ?');
     return stmt.get(telegramId) as User | undefined;
   }
 
   createUser(telegramId: number, username?: string, firstName?: string): User {
+    logger.info('Creating new user', { telegramId, username });
     const stmt = this.db.prepare(
       'INSERT INTO users (telegram_id, username, first_name) VALUES (?, ?, ?)'
     );
     stmt.run(telegramId, username, firstName);
+    logger.info('User created', { telegramId });
     return this.getUser(telegramId)!;
   }
 
   // --- Session Methods ---
   createSession(userId: number, title?: string): Session {
+    logger.info('Creating session', { userId, title });
     const stmt = this.db.prepare(
       'INSERT INTO sessions (user_id, title) VALUES (?, ?)'
     );
     const result = stmt.run(userId, title);
-    return this.getSession(result.lastInsertRowid as number)!;
+    const sessionId = result.lastInsertRowid as number;
+    logger.info('Session created', { sessionId });
+    return this.getSession(sessionId)!;
   }
 
   getSession(id: number): Session | undefined {
+    logger.debug('getSession', { id });
     const stmt = this.db.prepare('SELECT * FROM sessions WHERE id = ?');
     return stmt.get(id) as Session | undefined;
   }
 
   getActiveSession(userId: number): Session | undefined {
+    logger.debug('getActiveSession', { userId });
     const stmt = this.db.prepare(
       "SELECT * FROM sessions WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
     );
@@ -109,6 +119,7 @@ export class DatabaseService {
   }
 
   updateSession(id: number, updates: Partial<Pick<Session, 'title' | 'status' | 'context'>>) {
+    logger.info('Updating session', { id, updates });
     const fields = [];
     const values = [];
 
@@ -134,6 +145,7 @@ export class DatabaseService {
 
   // --- Message Methods ---
   addMessage(sessionId: number, role: 'user' | 'assistant' | 'system', content: string, authorName?: string): Message {
+    logger.debug('addMessage', { sessionId, role, authorName, contentLength: content.length });
     const stmt = this.db.prepare(
       'INSERT INTO messages (session_id, role, content, author_name) VALUES (?, ?, ?, ?)'
     );
@@ -149,6 +161,7 @@ export class DatabaseService {
   }
 
   getSessionMessages(sessionId: number): Message[] {
+    logger.debug('getSessionMessages', { sessionId });
     const stmt = this.db.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC');
     return stmt.all(sessionId) as Message[];
   }
