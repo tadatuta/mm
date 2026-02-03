@@ -1,11 +1,11 @@
 # Текущий статус проекта Mastermind Bot
 
-Дата обновления: 03.02.2026
+Дата обновления: 04.02.2026
 
 ## 1. Реализованный функционал (v0.4 - Feature Complete MVP)
 * **Telegram Bot Core:** grammY, TypeScript.
 * **База данных:** SQLite (`mastermind.db`), хранение сессий, пользователей, сообщений.
-* **AI Logic (OpenAI):**
+* **AI Logic (OpenAI / Yandex / Perplexity):**
     * Генерация экспертов (JSON).
     * Умное редактирование (Refine Experts).
     * Дискуссия с контекстом (Round Robin + Manual Selection).

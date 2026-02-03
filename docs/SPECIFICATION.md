@@ -28,7 +28,7 @@
 ## 3. Технологический стек
 * **Язык:** TypeScript (Strict mode).
 * **Telegram Framework:** `grammY`.
-* **LLM SDK:** `openai` (совместимость с OpenAI API).
+* **LLM SDK:** `openai` (для работы с OpenAI, YandexGPT, Perplexity, OpenRouter).
 * **Database:** `better-sqlite3` (SQLite).
     * Таблицы: `users`, `sessions`, `messages`.
 * **Runtime:** Node.js + `tsx` для разработки.
