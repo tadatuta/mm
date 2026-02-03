@@ -172,8 +172,9 @@ bot.command('start', async (ctx) => {
   const initialContext = { state: 'WAITING_FOR_PROBLEM', experts: [] };
   db.updateSession(sessionDb.id, { context: JSON.stringify(initialContext) });
 
-  db.addMessage(sessionDb.id, 'assistant', 'Привет! Я Mastermind Bot. Готов собрать для тебя совет директоров. Опиши свою проблему или задачу.');
-  await ctx.reply('Привет! Я Mastermind Bot. Готов собрать для тебя совет директоров. Опиши свою проблему или задачу.');
+  const msg = 'Привет! Я Mastermind Bot. Готов собрать для тебя команду экспертов. Опиши свою проблему или задачу.';
+  db.addMessage(sessionDb.id, 'assistant', msg);
+  await ctx.reply(msg);
 });
 
 bot.command('experts', async (ctx) => {
@@ -191,7 +192,7 @@ bot.command('experts', async (ctx) => {
     return await ctx.reply("Эксперты еще не назначены.");
   }
 
-  let msg = "*Текущий Совет Директоров:*\n\n";
+  let msg = "*Текущий состав экспертов:*\n\n";
   experts.forEach((exp, idx) => {
     const isNext = (ctxData.currentExpertIndex !== undefined) &&
       ((ctxData.currentExpertIndex + 1) % experts.length === idx);
@@ -228,7 +229,7 @@ bot.callbackQuery("approve_experts", async (ctx) => {
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
   } catch { /* ignore */ }
 
-  await ctx.reply("Отлично! Совет директоров начинает работу. Первый вопрос задаст наш эксперт.");
+  await ctx.reply("Отлично, начинаем работу! Первый вопрос задаст наш эксперт.");
   await ctx.answerCallbackQuery("Состав утвержден!");
 
   // Запускаем первого эксперта (индекс 0)
@@ -269,7 +270,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
   await ctx.answerCallbackQuery();
   await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
 
-  const loadingMsg = await ctx.reply("⏳ Совет директоров подводит итоги и формирует протокол... Пожалуйста, подождите.");
+  const loadingMsg = await ctx.reply("⏳ Эксперты подводят итоги и формируют протокол... Пожалуйста, подождите.");
 
   const messages = db.getSessionMessages(sessionDb.id);
   const sessionContext = getSessionContext(sessionDb);
@@ -356,7 +357,7 @@ bot.on('message:text', async (ctx) => {
     await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
 
   } else if (state === 'APPROVING_EXPERTS') {
-    await ctx.reply("Понял, вношу правки в состав совета...");
+    await ctx.reply("Понял, вношу правки в состав экспертов...");
     try {
       const newExperts = await llm.refineExperts(sessionContext.experts, ctx.message.text);
       sessionContext.experts = newExperts;
