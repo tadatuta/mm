@@ -79,6 +79,97 @@ export class LlmService {
       ];
     }
   }
+
+  // Пересборка экспертов по запросу пользователя
+  async refineExperts(currentExperts: ExpertRole[], userRequest: string): Promise<ExpertRole[]> {
+    const prompt = `
+      Текущий состав экспертов (JSON):
+      ${JSON.stringify(currentExperts)}
+
+      Пользователь хочет изменить состав: "${userRequest}".
+
+      Обнови список экспертов в соответствии с пожеланием пользователя. 
+      Можешь добавлять, удалять или изменять роли.
+      
+      Верни ответ СТРОГО в формате JSON:
+      {
+        "experts": [
+          {
+            "name": "...",
+            "description": "...",
+            "system_prompt": "..."
+          }
+        ]
+      }
+    `;
+
+    try {
+      const response = await this.openai.chat.completions.create({
+        model: config.openai.defaultModel,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.7,
+        response_format: { type: "json_object" }
+      });
+      
+      const content = response.choices[0]?.message?.content;
+      if (!content) return currentExperts;
+
+      const parsed = JSON.parse(content);
+      return parsed.experts || parsed;
+    } catch (error) {
+      console.error('Error refining experts:', error);
+      return currentExperts;
+    }
+  }
+
+  // Генерация итогов сессии
+  async generateSummary(problem: string, messages: any[]): Promise<string> {
+    const contextText = messages.map(m => {
+      const author = m.author_name ? m.author_name : (m.role === 'user' ? 'Пользователь' : 'Ассистент');
+      return `${author}: ${m.content}`;
+    }).join('\n\n');
+
+    const prompt = `
+      Ты - секретарь "Совета директоров".
+      Сессия завершена. Твоя задача - составить итоговый протокол и план действий.
+
+      Проблема: "${problem}"
+
+      История обсуждения:
+      ${contextText}
+
+      Составь отчет в формате Markdown:
+      # 🏁 Итоги сессии
+      
+      ## 1. Краткий анализ ситуации
+      (Опиши суть проблемы в 1-2 предложениях)
+
+      ## 2. Ключевые инсайты
+      (Выдели самые важные мысли от разных экспертов)
+      - *[Имя]*: ...
+      - *[Имя]*: ...
+
+      ## 3. План действий
+      (Конкретные шаги, которые нужно предпринять пользователю)
+      1. ...
+      2. ...
+      
+      Пиши структурно, без воды.
+    `;
+
+    try {
+      const response = await this.openai.chat.completions.create({
+        model: config.openai.defaultModel,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.5, // Поменьше креативности, больше четкости
+      });
+      
+      return response.choices[0]?.message?.content || 'Не удалось сформировать отчет.';
+    } catch (error) {
+      console.error('Error generating summary:', error);
+      return 'Произошла ошибка при генерации отчета.';
+    }
+  }
 }
 
 export const llm = new LlmService();

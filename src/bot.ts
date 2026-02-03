@@ -1,4 +1,4 @@
-import { Bot, Context } from 'grammy';
+import { Bot, Context, InlineKeyboard } from 'grammy';
 import { config } from './config/env';
 import { db } from './services/database';
 import { llm, ExpertRole } from './services/llm';
@@ -35,15 +35,98 @@ function getSessionContext(sessionDb: any) {
   }
 }
 
-// Приветствие
+// --- Helper Functions ---
+
+function getDiscussionKeyboard(experts: ExpertRole[], currentExpertIndex: number): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+
+  // Кнопка "Далее" (Round Robin)
+  keyboard.text("➡️ Далее", "next_turn").row();
+
+  // Кнопки для выбора конкретного эксперта (исключая того, кто только что говорил)
+  experts.forEach((exp, idx) => {
+    if (idx !== currentExpertIndex) {
+      keyboard.text(`🗣 ${exp.name}`, `ask_expert:${idx}`);
+    }
+  });
+  if (experts.length > 1) keyboard.row();
+
+  // Кнопка завершения
+  keyboard.text("🏁 Завершить сессию", "finish_session");
+
+  return keyboard;
+}
+
+async function runDiscussionTurn(ctx: MyContext, sessionDb: any, forceExpertIndex?: number) {
+  const sessionContext = getSessionContext(sessionDb);
+  const experts = sessionContext.experts as ExpertRole[];
+  if (!experts || experts.length === 0) return;
+
+  // 1. Определяем индекс эксперта
+  let nextIndex: number;
+  if (forceExpertIndex !== undefined) {
+    nextIndex = forceExpertIndex;
+  } else {
+    // Round Robin
+    nextIndex = (sessionContext.currentExpertIndex ?? -1) + 1;
+    if (nextIndex >= experts.length) nextIndex = 0;
+  }
+
+  const currentExpert = experts[nextIndex];
+
+  // Сохраняем индекс
+  sessionContext.currentExpertIndex = nextIndex;
+  db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
+
+  // 2. Получаем историю
+  const messages = db.getSessionMessages(sessionDb.id);
+
+  // 3. Формируем контекст для LLM
+  const llmMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+    {
+      role: 'system', content: `Ты участвуешь в "Совете директоров". Твоя роль: ${currentExpert.name}. Твоя задача: ${currentExpert.system_prompt}.
+       
+       Контекст проблемы: ${sessionContext.problem}.
+       
+       Веди диалог с пользователем. Если нужно, ссылайся на мнения коллег (других экспертов).
+       Твоя цель - помочь пользователю решить проблему, придерживаясь своей роли.
+       Не пиши "Как [Роль]", просто отвечай.` }
+  ];
+
+  const recentMessages = messages.slice(-10);
+  recentMessages.forEach(msg => {
+    if (msg.role === 'user') {
+      llmMessages.push({ role: 'user', content: msg.content });
+    } else if (msg.role === 'assistant') {
+      const prefix = msg.author_name ? `[${msg.author_name}]: ` : '';
+      llmMessages.push({ role: 'assistant', content: prefix + msg.content });
+    }
+  });
+
+  // 4. Генерируем и отправляем ответ
+  await ctx.replyWithChatAction('typing');
+  const response = await llm.chatCompletion(llmMessages);
+
+  db.addMessage(sessionDb.id, 'assistant', response, currentExpert.name);
+
+  // 5. Отправляем сообщение с кнопками управления
+  const keyboard = getDiscussionKeyboard(experts, nextIndex);
+  await ctx.reply(`*${currentExpert.name}:*
+${response}`, {
+    parse_mode: 'Markdown',
+    reply_markup: keyboard
+  });
+}
+
+
+// --- Command Handlers ---
+
 bot.command('start', async (ctx) => {
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
-  
-  // Создаем новую сессию
+
   const sessionDb = db.createSession(user.id, 'New Mastermind Session');
-  
-  // Инициализируем контекст
+
   const initialContext = { state: 'WAITING_FOR_PROBLEM', experts: [] };
   db.updateSession(sessionDb.id, { context: JSON.stringify(initialContext) });
 
@@ -51,123 +134,210 @@ bot.command('start', async (ctx) => {
   await ctx.reply('Привет! Я Mastermind Bot. Готов собрать для тебя совет директоров. Опиши свою проблему или задачу.');
 });
 
-// Обработка текстовых сообщений
+bot.command('experts', async (ctx) => {
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+  const sessionDb = db.getActiveSession(user.id);
+
+  if (!sessionDb) return await ctx.reply("Нет активной сессии.");
+
+  const ctxData = getSessionContext(sessionDb);
+  const experts = ctxData.experts as ExpertRole[];
+
+  if (!experts || experts.length === 0) {
+    return await ctx.reply("Эксперты еще не назначены.");
+  }
+
+  let msg = "*Текущий Совет Директоров:*\n\n";
+  experts.forEach((exp, idx) => {
+    const isNext = (ctxData.currentExpertIndex !== undefined) &&
+      ((ctxData.currentExpertIndex + 1) % experts.length === idx);
+    const indicator = isNext ? " 👈 (следующий)" : "";
+    msg += `${idx + 1}. *${exp.name}*${indicator}\n_${exp.description}_
+
+`;
+  });
+
+  await ctx.reply(msg, { parse_mode: 'Markdown' });
+});
+
+// --- Callback Handlers ---
+
+bot.callbackQuery("approve_experts", async (ctx) => {
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+  const sessionDb = db.getActiveSession(user.id);
+  if (!sessionDb) return await ctx.answerCallbackQuery("Нет активной сессии.");
+
+  const sessionContext = getSessionContext(sessionDb);
+
+  if (sessionContext.state !== 'APPROVING_EXPERTS') {
+    return await ctx.answerCallbackQuery("Эта кнопка уже не актуальна.");
+  }
+
+  sessionContext.state = 'DISCUSSION';
+  // Инициализируем индекс перед первым экспертом (-1)
+  sessionContext.currentExpertIndex = -1;
+  db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
+
+  try {
+    await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+  } catch (e) { /* ignore */ }
+
+  await ctx.reply("Отлично! Совет директоров начинает работу. Первый вопрос задаст наш эксперт.");
+  await ctx.answerCallbackQuery("Состав утвержден!");
+
+  // Запускаем первого эксперта (индекс 0)
+  await runDiscussionTurn(ctx, sessionDb, 0);
+});
+
+bot.callbackQuery("regenerate_experts", async (ctx) => {
+  await ctx.answerCallbackQuery({ text: "Функция пересборки будет доступна в следующем обновлении!", show_alert: true });
+});
+
+bot.callbackQuery("edit_experts_hint", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx.reply("Чтобы изменить состав, просто напишите, кого убрать или добавить. Например: 'Убери маркетолога, добавь юриста'.");
+});
+
+bot.callbackQuery("next_turn", async (ctx) => {
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+  const sessionDb = db.getActiveSession(user.id);
+  if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
+
+  await ctx.answerCallbackQuery();
+  // Удаляем кнопки у предыдущего сообщения
+  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { }
+
+  await runDiscussionTurn(ctx, sessionDb);
+});
+
+bot.callbackQuery("finish_session", async (ctx) => {
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+  const sessionDb = db.getActiveSession(user.id);
+  if (!sessionDb) return await ctx.answerCallbackQuery("Сессия уже завершена.");
+
+  await ctx.answerCallbackQuery();
+  await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+
+  const loadingMsg = await ctx.reply("⏳ Совет директоров подводит итоги и формирует протокол... Пожалуйста, подождите.");
+
+  const messages = db.getSessionMessages(sessionDb.id);
+  const sessionContext = getSessionContext(sessionDb);
+
+  const summary = await llm.generateSummary(sessionContext.problem || 'Без темы', messages);
+
+  // Сохраняем саммари
+  db.addMessage(sessionDb.id, 'assistant', summary, 'Mastermind Summary');
+
+  // Закрываем сессию
+  db.updateSession(sessionDb.id, { status: 'completed' });
+
+  // Удаляем сообщение о загрузке и отправляем итог
+  try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch (e) { }
+
+  await ctx.reply(summary, { parse_mode: 'Markdown' });
+  await ctx.reply("Сессия завершена. Чтобы начать новую, введите /start");
+});
+
+// Обработка динамических callback-ов (ask_expert:Index)
+bot.on("callback_query:data", async (ctx) => {
+  const data = ctx.callbackQuery.data;
+  if (data.startsWith("ask_expert:")) {
+    const index = parseInt(data.split(":")[1]);
+    if (isNaN(index)) return await ctx.answerCallbackQuery("Ошибка");
+
+    if (!ctx.from) return;
+    const user = db.getUser(ctx.from.id)!;
+    const sessionDb = db.getActiveSession(user.id);
+    if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
+
+    await ctx.answerCallbackQuery();
+    try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { }
+
+    await runDiscussionTurn(ctx, sessionDb, index);
+  }
+});
+
+
+// --- Text Message Handler ---
+
 bot.on('message:text', async (ctx) => {
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
-  
+
   let sessionDb = db.getActiveSession(user.id);
   if (!sessionDb) {
-    // Если нет активной сессии, создаем новую
     sessionDb = db.createSession(user.id, 'Auto-created Session');
     db.updateSession(sessionDb.id, { context: JSON.stringify({ state: 'WAITING_FOR_PROBLEM', experts: [] }) });
-    
-    // Обновляем ссылку на сессию после создания
     sessionDb = db.getSession(sessionDb.id)!;
   }
 
   const sessionContext = getSessionContext(sessionDb);
   const state = sessionContext.state || 'WAITING_FOR_PROBLEM';
 
-  // Сохраняем сообщение юзера
   db.addMessage(sessionDb.id, 'user', ctx.message.text);
 
   if (state === 'WAITING_FOR_PROBLEM') {
     await ctx.reply('Анализирую вашу задачу и подбираю экспертов...');
-    
-    // 1. Подбор экспертов
     const experts = await llm.suggestExperts(ctx.message.text);
-    
-    // 2. Формируем ответ
+
     let responseText = "Я подобрал для вас следующую команду:\n\n";
     experts.forEach((exp: ExpertRole, index: number) => {
       responseText += `${index + 1}. *${exp.name}* — ${exp.description}\n`;
     });
-    responseText += "\nНапишите 'Да', чтобы начать, или предложите свои правки.";
 
-    // 3. Обновляем состояние
+    const keyboard = new InlineKeyboard()
+      .text("✅ Утвердить состав", "approve_experts")
+      .row()
+      .text("🔄 Пересобрать", "regenerate_experts")
+      .text("✏️ Редактировать", "edit_experts_hint");
+
     sessionContext.state = 'APPROVING_EXPERTS';
     sessionContext.experts = experts;
     sessionContext.problem = ctx.message.text;
-    db.updateSession(sessionDb.id, { 
+    db.updateSession(sessionDb.id, {
       context: JSON.stringify(sessionContext),
       title: ctx.message.text.substring(0, 50) + '...'
     });
 
-    // 4. Отправляем ответ
     db.addMessage(sessionDb.id, 'assistant', responseText);
-    await ctx.reply(responseText, { parse_mode: 'Markdown' });
+    await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
 
   } else if (state === 'APPROVING_EXPERTS') {
-    if (ctx.message.text.toLowerCase().includes('да') || ctx.message.text.toLowerCase().includes('ok')) {
-      sessionContext.state = 'DISCUSSION';
+    await ctx.reply("Понял, вношу правки в состав совета...");
+    try {
+      const newExperts = await llm.refineExperts(sessionContext.experts, ctx.message.text);
+      sessionContext.experts = newExperts;
       db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
-      
-      const startMsg = "Отлично! Совет директоров начинает работу. Первый вопрос задаст наш эксперт.";
-      await ctx.reply(startMsg);
-      
-      const firstExpert = sessionContext.experts[0];
-      if (firstExpert) {
-         // Системный промпт первого эксперта
-         const prompt: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-            { role: 'system', content: firstExpert.system_prompt },
-            { role: 'user', content: `Пользователь пришел с проблемой: "${sessionContext.problem}". Начни обсуждение, задав открытый и глубокий уточняющий вопрос. Не здоровайся, сразу к делу.` }
-         ];
-         const expertResponse = await llm.chatCompletion(prompt);
-         
-         db.addMessage(sessionDb.id, 'assistant', expertResponse, firstExpert.name);
-         await ctx.reply(`*${firstExpert.name}:*\n${expertResponse}`, { parse_mode: 'Markdown' });
-      }
 
-    } else {
-      await ctx.reply("Пока я умею принимать только согласие ('Да'). Редактирование экспертов будет в следующей версии!");
+      let responseText = "Обновленный состав команды:\n\n";
+      newExperts.forEach((exp: ExpertRole, index: number) => {
+        responseText += `${index + 1}. *${exp.name}* — ${exp.description}\n`;
+      });
+
+      const keyboard = new InlineKeyboard()
+        .text("✅ Утвердить состав", "approve_experts")
+        .row()
+        .text("🔄 Пересобрать", "regenerate_experts")
+        .text("✏️ Редактировать", "edit_experts_hint");
+
+      db.addMessage(sessionDb.id, 'assistant', responseText);
+      await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
+    } catch (err) {
+      console.error('Error refining experts:', err);
+      await ctx.reply("Произошла ошибка при обновлении списка экспертов.");
     }
 
   } else if (state === 'DISCUSSION') {
-     // 1. Получаем историю сообщений
-     const messages = db.getSessionMessages(sessionDb.id);
-     
-     // 2. Определяем, кто из экспертов должен ответить
-     // В MVP просто берем случайного эксперта или чередуем их,
-     // но для логичности диалога пусть пока отвечает "Лидер" (первый в списке)
-     // или тот, кого логично спросить.
-     // Упростим: берем случайного эксперта для разнообразия мнений, кроме последнего отвечавшего (если возможно)
-     const experts = sessionContext.experts as ExpertRole[];
-     const randomExpert = experts[Math.floor(Math.random() * experts.length)];
-     
-     // 3. Формируем контекст для LLM
-     const llmMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-       { role: 'system', content: `Ты участвуешь в "Совете директоров". Твоя роль: ${randomExpert.name}. Твоя задача: ${randomExpert.system_prompt}.
-       
-       Контекст проблемы: ${sessionContext.problem}.
-       
-       Веди диалог с пользователем. Если нужно, спорь с другими экспертами.
-       Твоя цель - помочь пользователю решить проблему.
-       Не пиши "Как [Роль]", просто отвечай.` }
-     ];
-
-     // Добавляем последние 10 сообщений для контекста (чтобы не перегружать токены)
-     const recentMessages = messages.slice(-10);
-     recentMessages.forEach(msg => {
-       if (msg.role === 'user') {
-         llmMessages.push({ role: 'user', content: msg.content });
-       } else if (msg.role === 'assistant') {
-         const prefix = msg.author_name ? `[${msg.author_name}]: ` : '';
-         llmMessages.push({ role: 'assistant', content: prefix + msg.content });
-       }
-     });
-
-     // 4. Генерируем ответ
-     await ctx.replyWithChatAction('typing'); // Показываем "печатает..."
-     const response = await llm.chatCompletion(llmMessages);
-     
-     // 5. Сохраняем и отправляем
-     db.addMessage(sessionDb.id, 'assistant', response, randomExpert.name);
-     await ctx.reply(`*${randomExpert.name}:*\n${response}`, { parse_mode: 'Markdown' });
+    // Пользователь ответил текстом -> продолжаем дискуссию
+    // Можно передать undefined в runDiscussionTurn, тогда сработает Round Robin
+    await runDiscussionTurn(ctx, sessionDb);
   }
 });
 
-// Запуск
 const startBot = async () => {
   console.log('Starting Mastermind Bot...');
   await bot.start();
