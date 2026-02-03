@@ -94,14 +94,51 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: any, forceExpertInde
   ];
 
   const recentMessages = messages.slice(-10);
+
+  // Нормализация истории сообщений (merge consecutive roles, strict alternation)
+  const history: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];
+
+  let foundFirstUser = false;
+
   recentMessages.forEach(msg => {
-    if (msg.role === 'user') {
-      llmMessages.push({ role: 'user', content: msg.content });
-    } else if (msg.role === 'assistant') {
-      const prefix = msg.author_name ? `[${msg.author_name}]: ` : '';
-      llmMessages.push({ role: 'assistant', content: prefix + msg.content });
+    const role = msg.role === 'user' ? 'user' : 'assistant';
+
+    // Skip leading assistant messages to ensure System -> User -> ... sequence
+    if (!foundFirstUser) {
+      if (role === 'assistant') return;
+      foundFirstUser = true;
+    }
+
+    const content = role === 'assistant' && msg.author_name
+      ? `[${msg.author_name}]: ${msg.content}`
+      : msg.content;
+
+    if (history.length > 0 && history[history.length - 1].role === role) {
+      // Merge with previous if same role
+      const prev = history[history.length - 1];
+      if (typeof prev.content === 'string') {
+        prev.content += "\n\n" + content;
+      }
+    } else {
+      history.push({ role, content });
     }
   });
+
+  // If history is empty (no user messages found), add a default user message to kickstart
+  if (history.length === 0) {
+    history.push({ role: 'user', content: `Проблема: ${sessionContext.problem || 'Начинаем обсуждение.'}` });
+  }
+
+  llmMessages.push(...history);
+
+  // Ensure strict User -> Assistant -> User sequence implies the last message must be USER for the AI to answer.
+  // If the last message is Assistant, we need to prompt the AI to continue.
+  if (llmMessages.length > 0) {
+    const lastMsg = llmMessages[llmMessages.length - 1];
+    if (lastMsg.role === 'assistant') {
+      llmMessages.push({ role: 'user', content: 'Продолжай.' });
+    }
+  }
 
   // 4. Генерируем и отправляем ответ
   await ctx.replyWithChatAction('typing');

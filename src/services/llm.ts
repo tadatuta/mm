@@ -1,5 +1,8 @@
 import OpenAI from 'openai';
 import { config } from '../config/env';
+import { ILLMProvider, LLMMessage } from './providers/interfaces';
+import { OpenAIProvider } from './providers/OpenAIProvider';
+import { YandexProvider } from './providers/YandexProvider';
 
 export interface ExpertRole {
   name: string;
@@ -8,25 +11,67 @@ export interface ExpertRole {
 }
 
 export class LlmService {
-  private openai: OpenAI;
+  private provider: ILLMProvider;
 
   constructor() {
-    this.openai = new OpenAI({
-      apiKey: config.openai.apiKey,
-      baseURL: config.openai.baseUrl,
-    });
+    this.provider = this.createProvider();
+  }
+
+  private createProvider(): ILLMProvider {
+    switch (config.llm.provider) {
+      case 'yandex':
+        if (!config.yandex.apiKey || !config.yandex.folderId) {
+          throw new Error('Yandex Cloud credentials missing');
+        }
+        return new YandexProvider(
+          config.yandex.apiKey,
+          config.yandex.folderId,
+          config.yandex.defaultModel
+        );
+
+      case 'openrouter':
+        if (!config.openrouter.apiKey) {
+          throw new Error('OpenRouter API Key missing');
+        }
+        return new OpenAIProvider(
+          config.openrouter.apiKey,
+          config.openrouter.baseUrl,
+          config.openrouter.defaultModel
+        );
+
+      case 'perplexity':
+        if (!config.perplexity.apiKey) {
+          throw new Error('Perplexity API Key missing');
+        }
+        return new OpenAIProvider(
+          config.perplexity.apiKey,
+          config.perplexity.baseUrl,
+          config.perplexity.defaultModel,
+          { ignoreJsonMode: true }
+        );
+
+      case 'openai':
+      default:
+        if (!config.openai.apiKey) {
+          throw new Error('OpenAI API Key missing');
+        }
+        return new OpenAIProvider(
+          config.openai.apiKey,
+          config.openai.baseUrl,
+          config.openai.defaultModel
+        );
+    }
   }
 
   // Базовый метод для отправки запроса
   async chatCompletion(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): Promise<string> {
-    try {
-      const response = await this.openai.chat.completions.create({
-        model: config.openai.defaultModel,
-        messages: messages,
-        temperature: 0.7,
-      });
+    const llmMessages: LLMMessage[] = messages.map(m => ({
+      role: m.role as 'system' | 'user' | 'assistant',
+      content: typeof m.content === 'string' ? m.content : '' // Simplified for now
+    }));
 
-      return response.choices[0]?.message?.content || '';
+    try {
+      return await this.provider.chat(llmMessages);
     } catch (error) {
       console.error('LLM API Error:', error);
       throw new Error('Failed to get response from LLM');
@@ -46,30 +91,28 @@ export class LlmService {
       3. Системный промпт (инструкция для AI, как себя вести в этой роли).
       
       Верни ответ СТРОГО в формате JSON:
-      [
-        {
-          "name": "...",
-          "description": "...",
-          "system_prompt": "..."
-        }
-      ]
+      {
+        "experts": [
+          {
+            "name": "...",
+            "description": "...",
+            "system_prompt": "..."
+          }
+        ]
+      }
       Не пиши ничего кроме JSON.
     `;
 
     try {
-      const response = await this.openai.chat.completions.create({
-        model: config.openai.defaultModel,
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.7,
-        response_format: { type: "json_object" } // Используем JSON mode, если модель поддерживает
-      });
-      
-      const content = response.choices[0]?.message?.content;
-      if (!content) return [];
+      const response = await this.provider.chat(
+        [{ role: 'user', content: prompt }],
+        { jsonMode: true }
+      );
 
-      const parsed = JSON.parse(content);
-      // Обработка разных вариантов структуры JSON, которую может вернуть модель
-      return parsed.experts || parsed; 
+      if (!response) return [];
+
+      const parsed = JSON.parse(response);
+      return parsed.experts || parsed;
     } catch (error) {
       console.error('Error suggesting experts:', error);
       // Возвращаем дефолтных экспертов в случае ошибки
@@ -104,17 +147,14 @@ export class LlmService {
     `;
 
     try {
-      const response = await this.openai.chat.completions.create({
-        model: config.openai.defaultModel,
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.7,
-        response_format: { type: "json_object" }
-      });
-      
-      const content = response.choices[0]?.message?.content;
-      if (!content) return currentExperts;
+      const response = await this.provider.chat(
+        [{ role: 'user', content: prompt }],
+        { jsonMode: true }
+      );
 
-      const parsed = JSON.parse(content);
+      if (!response) return currentExperts;
+
+      const parsed = JSON.parse(response);
       return parsed.experts || parsed;
     } catch (error) {
       console.error('Error refining experts:', error);
@@ -158,13 +198,12 @@ export class LlmService {
     `;
 
     try {
-      const response = await this.openai.chat.completions.create({
-        model: config.openai.defaultModel,
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.5, // Поменьше креативности, больше четкости
-      });
-      
-      return response.choices[0]?.message?.content || 'Не удалось сформировать отчет.';
+      const response = await this.provider.chat(
+        [{ role: 'user', content: prompt }],
+        { temperature: 0.5 }
+      );
+
+      return response || 'Не удалось сформировать отчет.';
     } catch (error) {
       console.error('Error generating summary:', error);
       return 'Произошла ошибка при генерации отчета.';
