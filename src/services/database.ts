@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import path from 'path';
+
 
 // Интерфейсы для типизации данных
 export interface User {
@@ -83,7 +83,7 @@ export class DatabaseService {
     const stmt = this.db.prepare(
       'INSERT INTO users (telegram_id, username, first_name) VALUES (?, ?, ?)'
     );
-    const result = stmt.run(telegramId, username, firstName);
+    stmt.run(telegramId, username, firstName);
     return this.getUser(telegramId)!;
   }
 

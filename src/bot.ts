@@ -1,6 +1,6 @@
 import { Bot, Context, InlineKeyboard } from 'grammy';
 import { config } from './config/env';
-import { db } from './services/database';
+import { db, Session } from './services/database';
 import { llm, ExpertRole } from './services/llm';
 import { logger } from './utils/logger';
 import OpenAI from 'openai';
@@ -32,10 +32,10 @@ bot.use(async (ctx, next) => {
 });
 
 // Хелпер для работы с контекстом сессии
-function getSessionContext(sessionDb: any) {
+function getSessionContext(sessionDb: Session) {
   try {
     return JSON.parse(sessionDb.context || '{}');
-  } catch (e) {
+  } catch {
     return {};
   }
 }
@@ -62,7 +62,7 @@ function getDiscussionKeyboard(experts: ExpertRole[], currentExpertIndex: number
   return keyboard;
 }
 
-async function runDiscussionTurn(ctx: MyContext, sessionDb: any, forceExpertIndex?: number) {
+async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpertIndex?: number) {
   logger.info(`Running discussion turn for session ${sessionDb.id}`, { forceExpertIndex });
   const sessionContext = getSessionContext(sessionDb);
   const experts = sessionContext.experts as ExpertRole[];
@@ -232,7 +232,7 @@ bot.callbackQuery("approve_experts", async (ctx) => {
 
   try {
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
-  } catch (e) { /* ignore */ }
+  } catch { /* ignore */ }
 
   await ctx.reply("Отлично! Совет директоров начинает работу. Первый вопрос задаст наш эксперт.");
   await ctx.answerCallbackQuery("Состав утвержден!");
@@ -260,7 +260,7 @@ bot.callbackQuery("next_turn", async (ctx) => {
 
   await ctx.answerCallbackQuery();
   // Удаляем кнопки у предыдущего сообщения
-  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { }
+  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch { /* ignore */ }
 
   await runDiscussionTurn(ctx, sessionDb);
 });
@@ -289,7 +289,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
   db.updateSession(sessionDb.id, { status: 'completed' });
 
   // Удаляем сообщение о загрузке и отправляем итог
-  try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch (e) { }
+  try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
 
   await ctx.reply(summary, { parse_mode: 'Markdown' });
   await ctx.reply("Сессия завершена. Чтобы начать новую, введите /start");
@@ -309,7 +309,7 @@ bot.on("callback_query:data", async (ctx) => {
     if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
 
     await ctx.answerCallbackQuery();
-    try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { }
+    try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch { /* ignore */ }
 
     await runDiscussionTurn(ctx, sessionDb, index);
   }

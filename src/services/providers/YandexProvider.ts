@@ -53,7 +53,7 @@ export class YandexProvider implements ILLMProvider {
             });
 
             return content;
-        } catch (error: any) {
+        } catch (error: unknown) {
             logger.error('Yandex Provider Error:', error);
             if (axios.isAxiosError(error)) {
                 logger.error('Yandex Response Error Data:', error.response?.data);

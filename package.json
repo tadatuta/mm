@@ -6,7 +6,8 @@
   "scripts": {
     "start": "ts-node src/bot.ts",
     "dev": "nodemon --watch 'src/**/*.ts' --exec 'ts-node' src/bot.ts",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "lint": "eslint ."
   },
   "keywords": [],
   "author": "",
@@ -20,10 +21,14 @@
     "openai": "^6.17.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.2",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^25.2.0",
+    "eslint": "^9.39.2",
+    "globals": "^17.3.0",
     "nodemon": "^3.1.11",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.54.0"
   }
 }

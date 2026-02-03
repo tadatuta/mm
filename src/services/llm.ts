@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 import { ILLMProvider, LLMMessage } from './providers/interfaces';
 import { OpenAIProvider } from './providers/OpenAIProvider';
 import { YandexProvider } from './providers/YandexProvider';
+import { Message } from './database';
 
 export interface ExpertRole {
   name: string;
@@ -172,8 +173,9 @@ export class LlmService {
     }
   }
 
+
   // Генерация итогов сессии
-  async generateSummary(problem: string, messages: any[]): Promise<string> {
+  async generateSummary(problem: string, messages: Message[]): Promise<string> {
     const contextText = messages.map(m => {
       const author = m.author_name ? m.author_name : (m.role === 'user' ? 'Пользователь' : 'Ассистент');
       return `${author}: ${m.content}`;
