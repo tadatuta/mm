@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { config } from '../config/env';
+import { logger } from '../utils/logger';
 import { ILLMProvider, LLMMessage } from './providers/interfaces';
 import { OpenAIProvider } from './providers/OpenAIProvider';
 import { YandexProvider } from './providers/YandexProvider';
@@ -71,9 +72,11 @@ export class LlmService {
     }));
 
     try {
-      return await this.provider.chat(llmMessages);
+      const response = await this.provider.chat(llmMessages);
+      logger.debug('Chat completion success', { responseLength: response.length });
+      return response;
     } catch (error) {
-      console.error('LLM API Error:', error);
+      logger.error('LLM API Error:', error);
       throw new Error('Failed to get response from LLM');
     }
   }
@@ -104,17 +107,22 @@ export class LlmService {
     `;
 
     try {
+      logger.debug('Suggesting experts for problem', { problemDescription });
       const response = await this.provider.chat(
         [{ role: 'user', content: prompt }],
         { jsonMode: true }
       );
 
-      if (!response) return [];
+      if (!response) {
+        logger.warn('Empty response from LLM for suggestExperts');
+        return [];
+      }
 
       const parsed = JSON.parse(response);
+      logger.debug('Experts suggested successfully', { count: parsed.experts?.length || parsed.length });
       return parsed.experts || parsed;
     } catch (error) {
-      console.error('Error suggesting experts:', error);
+      logger.error('Error suggesting experts:', error);
       // Возвращаем дефолтных экспертов в случае ошибки
       return [
         { name: "Коуч", description: "Помогает структурировать мысли", system_prompt: "Ты опытный бизнес-коуч. Задавай открытые вопросы." },
@@ -147,6 +155,7 @@ export class LlmService {
     `;
 
     try {
+      logger.debug('Refining experts', { userRequest });
       const response = await this.provider.chat(
         [{ role: 'user', content: prompt }],
         { jsonMode: true }
@@ -155,9 +164,10 @@ export class LlmService {
       if (!response) return currentExperts;
 
       const parsed = JSON.parse(response);
+      logger.debug('Experts refined successfully');
       return parsed.experts || parsed;
     } catch (error) {
-      console.error('Error refining experts:', error);
+      logger.error('Error refining experts:', error);
       return currentExperts;
     }
   }
@@ -198,6 +208,7 @@ export class LlmService {
     `;
 
     try {
+      logger.debug('Generating summary for session');
       const response = await this.provider.chat(
         [{ role: 'user', content: prompt }],
         { temperature: 0.5 }
@@ -205,7 +216,7 @@ export class LlmService {
 
       return response || 'Не удалось сформировать отчет.';
     } catch (error) {
-      console.error('Error generating summary:', error);
+      logger.error('Error generating summary:', error);
       return 'Произошла ошибка при генерации отчета.';
     }
   }

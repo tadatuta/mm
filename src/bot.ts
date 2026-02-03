@@ -2,6 +2,7 @@ import { Bot, Context, InlineKeyboard } from 'grammy';
 import { config } from './config/env';
 import { db } from './services/database';
 import { llm, ExpertRole } from './services/llm';
+import { logger } from './utils/logger';
 import OpenAI from 'openai';
 
 // Расширяем контекст (если нужно будет в будущем)
@@ -11,17 +12,21 @@ const bot = new Bot<MyContext>(config.botToken);
 
 // Базовый обработчик ошибок
 bot.catch((err) => {
-  console.error('Error in bot:', err);
+  logger.error('Error in bot:', err);
 });
 
 // Middleware для регистрации пользователя
 bot.use(async (ctx, next) => {
   if (ctx.from) {
+    logger.debug(`Incoming update from user: ${ctx.from.id} (${ctx.from.username})`, { update: ctx.update });
+
     let user = db.getUser(ctx.from.id);
     if (!user) {
       user = db.createUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
-      console.log(`New user created: ${user.telegram_id}`);
+      logger.info(`New user created: ${user.telegram_id}`);
     }
+  } else {
+    logger.debug('Incoming update without user info', { update: ctx.update });
   }
   await next();
 });
@@ -58,6 +63,7 @@ function getDiscussionKeyboard(experts: ExpertRole[], currentExpertIndex: number
 }
 
 async function runDiscussionTurn(ctx: MyContext, sessionDb: any, forceExpertIndex?: number) {
+  logger.info(`Running discussion turn for session ${sessionDb.id}`, { forceExpertIndex });
   const sessionContext = getSessionContext(sessionDb);
   const experts = sessionContext.experts as ExpertRole[];
   if (!experts || experts.length === 0) return;
@@ -77,6 +83,8 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: any, forceExpertInde
   // Сохраняем индекс
   sessionContext.currentExpertIndex = nextIndex;
   db.updateSession(sessionDb.id, { context: JSON.stringify(sessionContext) });
+
+  logger.debug(`Selected expert: ${currentExpert.name} (index: ${nextIndex})`);
 
   // 2. Получаем историю
   const messages = db.getSessionMessages(sessionDb.id);
@@ -142,7 +150,9 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: any, forceExpertInde
 
   // 4. Генерируем и отправляем ответ
   await ctx.replyWithChatAction('typing');
+  logger.debug('Sending context to LLM', { llmMessages });
   const response = await llm.chatCompletion(llmMessages);
+  logger.debug('Received response from LLM', { response });
 
   db.addMessage(sessionDb.id, 'assistant', response, currentExpert.name);
 
@@ -159,6 +169,7 @@ ${response}`, {
 // --- Command Handlers ---
 
 bot.command('start', async (ctx) => {
+  logger.info('Received /start command', { userId: ctx.from?.id });
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
 
@@ -172,6 +183,7 @@ bot.command('start', async (ctx) => {
 });
 
 bot.command('experts', async (ctx) => {
+  logger.info('Received /experts command', { userId: ctx.from?.id });
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
   const sessionDb = db.getActiveSession(user.id);
@@ -201,6 +213,7 @@ bot.command('experts', async (ctx) => {
 // --- Callback Handlers ---
 
 bot.callbackQuery("approve_experts", async (ctx) => {
+  logger.info('Callback: approve_experts', { userId: ctx.from?.id });
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
   const sessionDb = db.getActiveSession(user.id);
@@ -229,6 +242,7 @@ bot.callbackQuery("approve_experts", async (ctx) => {
 });
 
 bot.callbackQuery("regenerate_experts", async (ctx) => {
+  logger.info('Callback: regenerate_experts');
   await ctx.answerCallbackQuery({ text: "Функция пересборки будет доступна в следующем обновлении!", show_alert: true });
 });
 
@@ -238,6 +252,7 @@ bot.callbackQuery("edit_experts_hint", async (ctx) => {
 });
 
 bot.callbackQuery("next_turn", async (ctx) => {
+  logger.info('Callback: next_turn');
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
   const sessionDb = db.getActiveSession(user.id);
@@ -251,6 +266,7 @@ bot.callbackQuery("next_turn", async (ctx) => {
 });
 
 bot.callbackQuery("finish_session", async (ctx) => {
+  logger.info('Callback: finish_session');
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
   const sessionDb = db.getActiveSession(user.id);
@@ -282,6 +298,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
 // Обработка динамических callback-ов (ask_expert:Index)
 bot.on("callback_query:data", async (ctx) => {
   const data = ctx.callbackQuery.data;
+  logger.debug(`Dynamic callback: ${data}`);
   if (data.startsWith("ask_expert:")) {
     const index = parseInt(data.split(":")[1]);
     if (isNaN(index)) return await ctx.answerCallbackQuery("Ошибка");
@@ -302,6 +319,7 @@ bot.on("callback_query:data", async (ctx) => {
 // --- Text Message Handler ---
 
 bot.on('message:text', async (ctx) => {
+  logger.info('Text message received', { text: ctx.message.text, userId: ctx.from?.id });
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
 
@@ -364,7 +382,7 @@ bot.on('message:text', async (ctx) => {
       db.addMessage(sessionDb.id, 'assistant', responseText);
       await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
     } catch (err) {
-      console.error('Error refining experts:', err);
+      logger.error('Error refining experts:', err);
       await ctx.reply("Произошла ошибка при обновлении списка экспертов.");
     }
 
@@ -376,7 +394,7 @@ bot.on('message:text', async (ctx) => {
 });
 
 const startBot = async () => {
-  console.log('Starting Mastermind Bot...');
+  logger.info('Starting Mastermind Bot...');
   await bot.start();
 };
 

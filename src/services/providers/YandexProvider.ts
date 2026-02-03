@@ -1,6 +1,7 @@
 
 import axios from 'axios';
 import { ILLMProvider, LLMMessage } from './interfaces';
+import { logger } from '../../utils/logger';
 
 export class YandexProvider implements ILLMProvider {
     private apiKey: string;
@@ -36,6 +37,8 @@ export class YandexProvider implements ILLMProvider {
         };
 
         try {
+            logger.debug('Sending request to YandexGPT', { url, modelUri, messageCount: messages.length });
+
             const response = await axios.post(url, body, {
                 headers: {
                     'Authorization': `Api-Key ${this.apiKey}`,
@@ -43,12 +46,17 @@ export class YandexProvider implements ILLMProvider {
                 }
             });
 
-            // Ответ YandexGPT
-            return response.data?.result?.alternatives?.[0]?.message?.text || '';
+            const content = response.data?.result?.alternatives?.[0]?.message?.text || '';
+            logger.debug('Received response from YandexGPT', {
+                contentLength: content.length,
+                requestId: response.headers['x-request-id']
+            });
+
+            return content;
         } catch (error: any) {
-            console.error('Yandex Provider Error:', error);
+            logger.error('Yandex Provider Error:', error);
             if (axios.isAxiosError(error)) {
-                console.error('Response data:', error.response?.data);
+                logger.error('Yandex Response Error Data:', error.response?.data);
             }
             throw error;
         }

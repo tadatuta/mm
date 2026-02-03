@@ -1,6 +1,7 @@
 
 import OpenAI from 'openai';
 import { ILLMProvider, LLMMessage } from './interfaces';
+import { logger } from '../../utils/logger';
 
 export class OpenAIProvider implements ILLMProvider {
     private client: OpenAI;
@@ -18,6 +19,13 @@ export class OpenAIProvider implements ILLMProvider {
 
     async chat(messages: LLMMessage[], options?: { temperature?: number, jsonMode?: boolean }): Promise<string> {
         try {
+            logger.debug(`Sending request to OpenAI compatible provider`, {
+                model: this.model,
+                baseUrl: this.client.baseURL,
+                messageCount: messages.length,
+                jsonMode: options?.jsonMode
+            });
+
             const response = await this.client.chat.completions.create({
                 model: this.model,
                 messages: messages,
@@ -25,9 +33,15 @@ export class OpenAIProvider implements ILLMProvider {
                 response_format: (options?.jsonMode && !this.ignoreJsonMode) ? { type: "json_object" } : undefined
             });
 
-            return response.choices[0]?.message?.content || '';
+            const content = response.choices[0]?.message?.content || '';
+            logger.debug('Received response from OpenAI provider', {
+                contentLength: content.length,
+                finishReason: response.choices[0]?.finish_reason
+            });
+
+            return content;
         } catch (error) {
-            console.error('OpenAI Provider Error:', error);
+            logger.error('OpenAI Provider Error:', error);
             throw error;
         }
     }
