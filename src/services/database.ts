@@ -1,0 +1,158 @@
+import Database from 'better-sqlite3';
+import path from 'path';
+
+// Интерфейсы для типизации данных
+export interface User {
+  id: number;
+  telegram_id: number;
+  username?: string;
+  first_name?: string;
+  settings?: string; // JSON string
+  created_at: string;
+}
+
+export interface Session {
+  id: number;
+  user_id: number;
+  status: 'active' | 'completed' | 'archived';
+  title?: string;
+  context?: string; // JSON string (текущий этап, эксперты и т.д.)
+  created_at: string;
+}
+
+export interface Message {
+  id: number;
+  session_id: number;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  author_name?: string; // Для экспертов (например, "Маркетолог")
+  created_at: string;
+}
+
+export class DatabaseService {
+  private db: Database.Database;
+
+  constructor(dbPath: string = 'mastermind.db') {
+    this.db = new Database(dbPath);
+    this.init();
+  }
+
+  // Инициализация таблиц
+  private init() {
+    this.db.pragma('journal_mode = WAL');
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        telegram_id INTEGER UNIQUE NOT NULL,
+        username TEXT,
+        first_name TEXT,
+        settings TEXT DEFAULT '{}',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        status TEXT DEFAULT 'active',
+        title TEXT,
+        context TEXT DEFAULT '{}',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        author_name TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (session_id) REFERENCES sessions(id)
+      );
+    `);
+  }
+
+  // --- User Methods ---
+  getUser(telegramId: number): User | undefined {
+    const stmt = this.db.prepare('SELECT * FROM users WHERE telegram_id = ?');
+    return stmt.get(telegramId) as User | undefined;
+  }
+
+  createUser(telegramId: number, username?: string, firstName?: string): User {
+    const stmt = this.db.prepare(
+      'INSERT INTO users (telegram_id, username, first_name) VALUES (?, ?, ?)'
+    );
+    const result = stmt.run(telegramId, username, firstName);
+    return this.getUser(telegramId)!;
+  }
+
+  // --- Session Methods ---
+  createSession(userId: number, title?: string): Session {
+    const stmt = this.db.prepare(
+      'INSERT INTO sessions (user_id, title) VALUES (?, ?)'
+    );
+    const result = stmt.run(userId, title);
+    return this.getSession(result.lastInsertRowid as number)!;
+  }
+
+  getSession(id: number): Session | undefined {
+    const stmt = this.db.prepare('SELECT * FROM sessions WHERE id = ?');
+    return stmt.get(id) as Session | undefined;
+  }
+
+  getActiveSession(userId: number): Session | undefined {
+    const stmt = this.db.prepare(
+      "SELECT * FROM sessions WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
+    );
+    return stmt.get(userId) as Session | undefined;
+  }
+
+  updateSession(id: number, updates: Partial<Pick<Session, 'title' | 'status' | 'context'>>) {
+    const fields = [];
+    const values = [];
+
+    if (updates.title !== undefined) {
+      fields.push('title = ?');
+      values.push(updates.title);
+    }
+    if (updates.status !== undefined) {
+      fields.push('status = ?');
+      values.push(updates.status);
+    }
+    if (updates.context !== undefined) {
+      fields.push('context = ?');
+      values.push(updates.context);
+    }
+
+    if (fields.length === 0) return;
+
+    values.push(id);
+    const stmt = this.db.prepare(`UPDATE sessions SET ${fields.join(', ')} WHERE id = ?`);
+    stmt.run(...values);
+  }
+
+  // --- Message Methods ---
+  addMessage(sessionId: number, role: 'user' | 'assistant' | 'system', content: string, authorName?: string): Message {
+    const stmt = this.db.prepare(
+      'INSERT INTO messages (session_id, role, content, author_name) VALUES (?, ?, ?, ?)'
+    );
+    const result = stmt.run(sessionId, role, content, authorName);
+    return {
+      id: result.lastInsertRowid as number,
+      session_id: sessionId,
+      role,
+      content,
+      author_name: authorName,
+      created_at: new Date().toISOString() // Approximate
+    };
+  }
+
+  getSessionMessages(sessionId: number): Message[] {
+    const stmt = this.db.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC');
+    return stmt.all(sessionId) as Message[];
+  }
+}
+
+// Экспортируем синглтон для простоты использования
+export const db = new DatabaseService();
