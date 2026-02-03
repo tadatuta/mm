@@ -90,14 +90,16 @@ export class LlmService {
   }
 
   // Анализ проблемы и подбор экспертов
-  async suggestExperts(problemDescription: string): Promise<ExpertRole[]> {
+  async suggestExperts(problemDescription: string): Promise<{ experts: ExpertRole[], questions?: string[] }> {
     const prompt = `
       Ты - опытный организатор стратегических сессий и мозговых штурмов. 
       Пользователь описал следующую проблему/задачу: "${problemDescription}".
       
-      Твоя задача: Подобрать команду из нескольких виртуальных экспертов, которые помогут решить эту проблему с разных сторон.
+      Твоя задача: 
+      1. Проанализировать запрос. Если информации НЕДОСТАТОЧНО для качественного подбора экспертов (запрос слишком короткий, размытый или абстрактный), сформулируй 1-3 уточняющих вопроса пользователю.
+      2. Если информации достаточно, подбери команду из нескольких виртуальных экспертов, которые помогут решить эту проблему с разных сторон.
       
-      Критерии подбора:
+      Критерии подбора (если информации достаточно):
       1. **Разнообразие взглядов**: Нужны разные подходы (например, Оптимист-визионер, Прагматик-циник, Профильный специалист).
       2. **Конфликтность**: Эксперты должны иметь потенциал для спора, чтобы рождалась истина.
       3. **Полезность**: Каждый эксперт должен давать применимые советы.
@@ -110,7 +112,14 @@ export class LlmService {
          - Ключевые фокусы внимания.
          - Пример стиля речи (если уместно).
       
-      Верни ответ СТРОГО в формате JSON:
+      Верни ответ СТРОГО в формате JSON.
+      
+      ВАРИАНТ 1 (Есть вопросы):
+      {
+        "questions": ["Вопрос 1", "Вопрос 2"]
+      }
+
+      ВАРИАНТ 2 (Подобраны эксперты):
       {
         "experts": [
           {
@@ -132,18 +141,27 @@ export class LlmService {
 
       if (!response) {
         logger.warn('Empty response from LLM for suggestExperts');
-        return [];
+        return { experts: [] };
       }
 
       const parsed = JSON.parse(response);
+
+      if (parsed.questions && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+        logger.debug('LLM asked clarifying questions', { count: parsed.questions.length });
+        return { experts: [], questions: parsed.questions };
+      }
+
       logger.debug('Experts suggested successfully', { count: parsed.experts?.length || parsed.length });
-      return parsed.experts || parsed;
+      return { experts: parsed.experts || parsed };
     } catch (error) {
       logger.error('Error suggesting experts:', error);
-      return [
-        { name: "Коуч", description: "Помогает структурировать мысли", system_prompt: "Ты опытный бизнес-коуч. Задавай открытые вопросы. Помогай пользователю найти ответ самому." },
-        { name: "Критик", description: "Ищет слабые места", system_prompt: "Ты конструктивный критик. Твоя цель - найти риски в плане. Будь жестким, но справедливым." }
-      ];
+      // Fallback in case of error
+      return {
+        experts: [
+          { name: "Коуч", description: "Помогает структурировать мысли", system_prompt: "Ты опытный бизнес-коуч. Задавай открытые вопросы. Помогай пользователю найти ответ самому." },
+          { name: "Критик", description: "Ищет слабые места", system_prompt: "Ты конструктивный критик. Твоя цель - найти риски в плане. Будь жестким, но справедливым." }
+        ]
+      };
     }
   }
 

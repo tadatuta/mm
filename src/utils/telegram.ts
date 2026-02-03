@@ -63,7 +63,7 @@ export function splitMessage(text: string, limit: number = 4096): string[] {
  */
 export function escapeMarkdown(text: string): string {
     if (!text) return '';
-    return text.replace(/([_*\[\]`\\])/g, '\\$1');
+    return text.replace(/([_*[\]`\\])/g, '\\$1');
 }
 
 /**
@@ -78,7 +78,7 @@ export function sanitizeForTelegram(text: string): string {
 
     // Split by code blocks, inline code, or links
     // Capturing group in split includes the separator in the result array
-    const parts = text.split(/(```[\s\S]*?```|`[^`]+`|\[[^\]]+\]\([^\)]+\))/g);
+    const parts = text.split(/(```[\s\S]*?```|`[^`]+`|\[[^\]]+\]\([^)]+\))/g);
 
     return parts.map(part => {
         // If it looks like code or a link, return as is
@@ -95,7 +95,7 @@ export function sanitizeForTelegram(text: string): string {
         // Escape special chars that might confuse the parser
         // We escape: _ (to avoid partial italics), [ ] (to avoid broken links)
         // We preserve * checks because we just converted ** to * and we want bold to work
-        sanitized = sanitized.replace(/([_\[\]])/g, '\\$1');
+        sanitized = sanitized.replace(/([_[\]])/g, '\\$1');
 
         return sanitized;
     }).join('');

@@ -356,34 +356,61 @@ bot.on('message:text', async (ctx) => {
   db.addMessage(sessionDb.id, 'user', ctx.message.text);
 
   if (state === 'WAITING_FOR_PROBLEM') {
-    await ctx.reply('Анализирую вашу задачу и подбираю экспертов...');
-    const experts = await llm.suggestExperts(ctx.message.text);
+    await ctx.reply('Анализирую вашу задачу...');
 
-    let responseText = "Я подобрал для вас следующую команду:\n\n";
-    experts.forEach((exp: ExpertRole, index: number) => {
-      responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
-    });
+    // Склеиваем с предыдущим контекстом, если он был
+    const previousProblem = sessionContext.problem || '';
+    const fullProblemDescription = previousProblem ? `${previousProblem}\n\n${ctx.message.text}` : ctx.message.text;
 
-    const keyboard = new InlineKeyboard()
-      .text("✅ Утвердить состав", "approve_experts")
-      .row()
-      .text("🔄 Пересобрать", "regenerate_experts")
-      .text("✏️ Редактировать", "edit_experts_hint");
+    const result = await llm.suggestExperts(fullProblemDescription);
 
-    sessionContext.state = 'APPROVING_EXPERTS';
-    sessionContext.experts = experts;
-    sessionContext.problem = ctx.message.text;
-    const newContextStr = JSON.stringify(sessionContext);
-    const newTitle = ctx.message.text.substring(0, 50) + '...';
-    db.updateSession(sessionDb.id, {
-      context: newContextStr,
-      title: newTitle
-    });
-    sessionDb.context = newContextStr;
-    sessionDb.title = newTitle;
+    if (result.questions && result.questions.length > 0) {
+      // LLM задала уточняющие вопросы
+      let responseText = "Чтобы подобрать идеальную команду, мне нужно немного больше деталей:\n\n";
+      result.questions.forEach((q: string) => {
+        responseText += `❓ ${q}\n`;
+      });
 
-    db.addMessage(sessionDb.id, 'assistant', responseText);
-    await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
+      // Сохраняем накопленный контекст
+      sessionContext.problem = fullProblemDescription;
+      const newContextStr = JSON.stringify(sessionContext);
+      db.updateSession(sessionDb.id, { context: newContextStr });
+      sessionDb.context = newContextStr;
+
+      db.addMessage(sessionDb.id, 'assistant', responseText);
+      await ctx.reply(responseText);
+
+    } else {
+      // Эксперты подобраны
+      const experts = result.experts;
+      await ctx.reply('Подбираю экспертов...');
+
+      let responseText = "Я подобрал для вас следующую команду:\n\n";
+      experts.forEach((exp: ExpertRole, index: number) => {
+        responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
+      });
+
+      const keyboard = new InlineKeyboard()
+        .text("✅ Утвердить состав", "approve_experts")
+        .row()
+        .text("🔄 Пересобрать", "regenerate_experts")
+        .text("✏️ Редактировать", "edit_experts_hint");
+
+      sessionContext.state = 'APPROVING_EXPERTS';
+      sessionContext.experts = experts;
+      sessionContext.problem = fullProblemDescription; // Фиксируем полное описание
+      const newContextStr = JSON.stringify(sessionContext);
+      const newTitle = fullProblemDescription.substring(0, 50) + '...';
+      db.updateSession(sessionDb.id, {
+        context: newContextStr,
+        title: newTitle
+      });
+      sessionDb.context = newContextStr;
+      sessionDb.title = newTitle;
+
+      db.addMessage(sessionDb.id, 'assistant', responseText);
+      await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
+    }
 
   } else if (state === 'APPROVING_EXPERTS') {
     await ctx.reply("Понял, вношу правки в состав экспертов...");
