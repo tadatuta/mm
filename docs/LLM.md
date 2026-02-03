@@ -7,6 +7,37 @@
 Взаимодействие с LLM происходит через сервис `LlmService` (`src/services/llm.ts`) и логику бота (`src/bot.ts`).
 Поддерживаются различные провайдеры (OpenAI, Yandex Cloud, Perplexity и т.д.), но логика формирования промптов едина.
 
+## Диаграмма состояний (State Machine)
+
+Ниже представлена упрощенная схема переходов состояний бота:
+
+```mermaid
+stateDiagram-v2
+    [*] --> WAITING_FOR_PROBLEM: /start
+    
+    WAITING_FOR_PROBLEM --> APPROVING_EXPERTS: User describes problem
+    
+    state APPROVING_EXPERTS {
+        [*] --> SuggestExperts
+        SuggestExperts --> RefineExperts: User asks changes
+        RefineExperts --> RefineExperts
+        RefineExperts --> SuggestExperts: Retry (future)
+    }
+
+    APPROVING_EXPERTS --> DISCUSSION: User approves
+    
+    state DISCUSSION {
+        [*] --> RoundRobin
+        RoundRobin --> UserInput: Expert asks
+        UserInput --> RoundRobin: User answers
+        UserInput --> SpecificExpert: User picks expert
+        SpecificExpert --> UserInput
+    }
+
+    DISCUSSION --> COMPLETED: Finish Session
+    COMPLETED --> [*]
+```
+
 ---
 
 ## Сценарий 1: Подбор команды экспертов (`suggestExperts`)
