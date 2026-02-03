@@ -3,6 +3,7 @@ import { config } from './config/env';
 import { db, Session } from './services/database';
 import { llm, ExpertRole } from './services/llm';
 import { logger } from './utils/logger';
+import { splitMessage } from './utils/telegram';
 import OpenAI from 'openai';
 
 // Расширяем контекст (если нужно будет в будущем)
@@ -160,11 +161,19 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
 
   // 5. Отправляем сообщение с кнопками управления
   const keyboard = getDiscussionKeyboard(experts, nextIndex);
-  await ctx.reply(`*${currentExpert.name}:*
-${response}`, {
-    parse_mode: 'Markdown',
-    reply_markup: keyboard
-  });
+
+  const fullResponse = `*${currentExpert.name}:*\n${response}`;
+  const responseChunks = splitMessage(fullResponse);
+
+  for (let i = 0; i < responseChunks.length; i++) {
+    const chunk = responseChunks[i];
+    const isLastChunk = i === responseChunks.length - 1;
+
+    await ctx.reply(chunk, {
+      parse_mode: 'Markdown',
+      reply_markup: isLastChunk ? keyboard : undefined
+    });
+  }
 }
 
 
@@ -294,7 +303,11 @@ bot.callbackQuery("finish_session", async (ctx) => {
   // Удаляем сообщение о загрузке и отправляем итог
   try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
 
-  await ctx.reply(summary, { parse_mode: 'Markdown' });
+  const summaryChunks = splitMessage(summary);
+  for (const chunk of summaryChunks) {
+    await ctx.reply(chunk, { parse_mode: 'Markdown' });
+  }
+
   await ctx.reply("Сессия завершена. Чтобы начать новую, введите /start");
 });
 
