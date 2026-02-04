@@ -341,15 +341,63 @@ bot.command('open', async (ctx) => {
   }
 
   db.updateSession(session.id, { status: 'active' });
-  await ctx.reply(`✅ Сессия #${session.id} снова активна! Продолжайте обсуждение.`);
 
-  // Восстанавливаем контекст (если нужно, можно вывести последнее сообщение)
-  const messages = db.getSessionMessages(session.id);
-  if (messages.length > 0) {
-    const lastMsg = messages[messages.length - 1];
-    if (lastMsg.role === 'assistant') {
-      await ctx.reply("Последнее сообщение от бота:\n" + lastMsg.content);
+  const ctxData = getSessionContext(session);
+  const state = ctxData.state || 'WAITING_FOR_PROBLEM';
+
+  await ctx.reply(`✅ Сессия #${session.id} снова активна! (Статус: ${state})`);
+
+  // Восстанавливаем контекст и клавиатуру
+  if (state === 'APPROVING_EXPERTS') {
+    const experts = ctxData.experts as ExpertRole[];
+    let responseText = "Текущий состав команды:\n\n";
+    if (experts) {
+      experts.forEach((exp, index) => {
+        responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
+      });
     }
+
+    const keyboard = new InlineKeyboard()
+      .text("✅ Утвердить состав", "approve_experts")
+      .row()
+      .text("🔄 Пересобрать", "regenerate_experts")
+      .text("✏️ Редактировать", "edit_experts_hint");
+
+    await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
+
+  } else if (state === 'DISCUSSION') {
+    const experts = ctxData.experts as ExpertRole[];
+    const currentExpertIndex = ctxData.currentExpertIndex ?? 0;
+
+    const messages = db.getSessionMessages(session.id);
+    if (messages.length > 0) {
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg.role === 'assistant') {
+        // Если последнее сообщение от бота, дублируем его с клавиатурой
+        // Или просто отправляем "Продолжаем..." с клавиатурой
+        const displayMsg = lastMsg.author_name
+          ? `*${escapeMarkdown(lastMsg.author_name)} (последнее сообщение):*\n${sanitizeForTelegram(lastMsg.content)}`
+          : `*Последнее сообщение:*\n${sanitizeForTelegram(lastMsg.content)}`;
+
+        const kb = getDiscussionKeyboard(experts, currentExpertIndex);
+        await ctx.reply(displayMsg, { parse_mode: 'Markdown', reply_markup: kb });
+      } else {
+        // Если последнее от юзера, то, возможно, мы ждем ответа эксперта? 
+        // Но если сессия была завершена, то скорее всего ответ был дан.
+        // Просто покажем клавиатуру управления
+        await ctx.reply("Продолжаем обсуждение. Ваш ход или выберите эксперта:", {
+          reply_markup: getDiscussionKeyboard(experts, currentExpertIndex)
+        });
+      }
+    } else {
+      // Нет сообщений? Странно для DISCUSSION
+      await ctx.reply("Готов к обсуждению.", {
+        reply_markup: getDiscussionKeyboard(experts, currentExpertIndex)
+      });
+    }
+  } else {
+    // WAITING_FOR_PROBLEM
+    await ctx.reply("Мы остановились на описании проблемы. Напишите, что вас беспокоит.");
   }
 });
 
