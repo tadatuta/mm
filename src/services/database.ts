@@ -32,6 +32,13 @@ export interface Message {
   created_at: string;
 }
 
+export interface Fact {
+  id: number;
+  user_id: number;
+  content: string;
+  created_at: string;
+}
+
 export class DatabaseService {
   private db: Database.Database;
 
@@ -83,6 +90,14 @@ export class DatabaseService {
         author_name TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (session_id) REFERENCES sessions(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS facts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id)
       );
     `);
   }
@@ -184,6 +199,32 @@ export class DatabaseService {
     logger.debug('getSessionMessages', { sessionId });
     const stmt = this.db.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC');
     return stmt.all(sessionId) as Message[];
+  }
+
+  // --- Fact Methods ---
+  addFact(userId: number, content: string): Fact {
+    logger.info('Adding fact', { userId, content });
+    const stmt = this.db.prepare('INSERT INTO facts (user_id, content) VALUES (?, ?)');
+    const result = stmt.run(userId, content);
+    return {
+      id: result.lastInsertRowid as number,
+      user_id: userId,
+      content,
+      created_at: new Date().toISOString()
+    };
+  }
+
+  getFacts(userId: number): Fact[] {
+    logger.debug('getFacts', { userId });
+    const stmt = this.db.prepare('SELECT * FROM facts WHERE user_id = ? ORDER BY created_at ASC');
+    return stmt.all(userId) as Fact[];
+  }
+
+  deleteFact(id: number): boolean {
+    logger.info('Deleting fact', { id });
+    const stmt = this.db.prepare('DELETE FROM facts WHERE id = ?');
+    const result = stmt.run(id);
+    return result.changes > 0;
   }
 }
 

@@ -154,7 +154,10 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
   const messages = db.getSessionMessages(sessionDb.id);
 
   // 3. Формируем контекст для LLM
-  const systemPrompt = llm.getExpertGoalPrompt(currentExpert, sessionContext.problem || '');
+  // 3. Формируем контекст для LLM
+  const facts = db.getFacts(sessionDb.user_id);
+  const factsStr = facts.map(f => f.content).join("\n");
+  const systemPrompt = llm.getExpertGoalPrompt(currentExpert, sessionContext.problem || '', factsStr);
   const llmMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: 'system', content: systemPrompt }
   ];
@@ -455,6 +458,59 @@ bot.command('summary', async (ctx) => {
     // Если саммари нет (сессия старая или не завершена корректно)
     await ctx.reply("Для этой сессии автоматический отчет не найден.");
   }
+
+});
+
+bot.command('facts', async (ctx) => {
+  logger.info('Received /facts command', { userId: ctx.from?.id });
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+
+  const facts = db.getFacts(user.id);
+  if (facts.length === 0) {
+    return await ctx.reply("Я пока не знаю о вас никаких фактов. Расскажите немного о себе в чате!");
+  }
+
+  let msg = "*Ваши факты:*\n\n";
+  facts.forEach((f) => {
+    msg += `🆔 \`${f.id}\`: ${escapeMarkdown(f.content)}\n`;
+  });
+
+  msg += "\nЧтобы удалить факт, используйте `/forget ID`";
+  await ctx.reply(msg, { parse_mode: 'Markdown' });
+});
+
+bot.command('forget', async (ctx) => {
+  logger.info('Received /forget command', { userId: ctx.from?.id, text: ctx.message?.text });
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+
+  const args = ctx.match;
+  if (!args) {
+    return await ctx.reply("Пожалуйста, укажите ID факта: `/forget ID`", { parse_mode: 'Markdown' });
+  }
+
+  const factId = parseInt(args as string);
+  if (isNaN(factId)) {
+    return await ctx.reply("Некорректный ID.");
+  }
+
+  // Check ownership implicitly by checking if delete succeeds or doing a get first
+  // db.deleteFact relies on ID. Let's verify ownership first to be safe, though ID is primary key.
+  // Ideally, getFacts is fast.
+  const facts = db.getFacts(user.id);
+  const fact = facts.find(f => f.id === factId);
+
+  if (!fact) {
+    return await ctx.reply("Факт не найден или не принадлежит вам.");
+  }
+
+  const success = db.deleteFact(factId);
+  if (success) {
+    await ctx.reply(`✅ Факт #${factId} удален.`);
+  } else {
+    await ctx.reply("Не удалось удалить факт.");
+  }
 });
 
 // --- Callback Handlers ---
@@ -647,7 +703,10 @@ bot.on('message:text', async (ctx) => {
     const previousProblem = sessionContext.problem || '';
     const fullProblemDescription = previousProblem ? `${previousProblem}\n\n${ctx.message.text}` : ctx.message.text;
 
-    const result = await llm.suggestExperts(fullProblemDescription);
+    const facts = db.getFacts(user.id);
+    const factsStr = facts.map(f => f.content).join("\n");
+
+    const result = await llm.suggestExperts(fullProblemDescription, factsStr);
     await ctx.reply('Подбираю экспертов...');
     await processExpertSuggestionResult(ctx, sessionDb, result, fullProblemDescription);
 
@@ -684,6 +743,32 @@ bot.on('message:text', async (ctx) => {
     // Можно передать undefined в runDiscussionTurn, тогда сработает Round Robin
     await runDiscussionTurn(ctx, sessionDb);
   }
+
+
+  // --- Background Fact Extraction ---
+  // Запускаем фоновую задачу по извлечению фактов. Не блокируем основной поток ответа (почти).
+  // TS-Node один поток, но асинхронность позволит ответить юзеру быстрее в runDiscussionTurn или здесь.
+  // Но так как runDiscussionTurn тоже асинхронный и долгий (LLM), это может быть параллельно.
+
+  (async () => {
+    try {
+      const allFacts = db.getFacts(user.id);
+      const factsStr = allFacts.map(f => f.content).join("\n");
+
+      const newFacts = await llm.extractFacts(ctx.message.text, factsStr);
+
+      if (newFacts.length > 0) {
+        newFacts.forEach(factContent => {
+          db.addFact(user.id, factContent);
+        });
+        logger.info(`Saved ${newFacts.length} new facts for user ${user.id}`);
+        // Optional: Notify user? "Я запомнил кое-что о вас." Maybe too noisy.
+        // Let's keep it silent for now, or just log.
+      }
+    } catch (err) {
+      logger.error('Background fact extraction failed', err);
+    }
+  })();
 });
 
 const startBot = async () => {
