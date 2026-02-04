@@ -1,6 +1,8 @@
+import fs from 'fs';
+import path from 'path';
+
 import Database from 'better-sqlite3';
 import { logger } from '../utils/logger';
-
 
 // Интерфейсы для типизации данных
 export interface User {
@@ -33,7 +35,17 @@ export interface Message {
 export class DatabaseService {
   private db: Database.Database;
 
-  constructor(dbPath: string = 'mastermind.db') {
+  constructor() {
+    const dbPath = process.env.DB_PATH || 'data/mastermind.db';
+
+    logger.info(`Initializing database at ${dbPath}`);
+
+    const dir = path.dirname(dbPath);
+    if (!fs.existsSync(dir)) {
+      logger.info(`Creating database directory: ${dir}`);
+      fs.mkdirSync(dir, { recursive: true });
+    }
+
     this.db = new Database(dbPath);
     this.init();
   }

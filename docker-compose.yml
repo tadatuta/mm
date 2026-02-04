@@ -1,0 +1,12 @@
+services:
+  mastermind-bot:
+    build: .
+    restart: always
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      # Override DB_PATH if you want a specific location inside container, 
+      # but the Dockerfile default is good.
+    volumes:
+      - ./data:/app/data
