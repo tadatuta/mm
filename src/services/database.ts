@@ -130,6 +130,14 @@ export class DatabaseService {
     return stmt.get(userId) as Session | undefined;
   }
 
+  getUserSessions(userId: number, limit: number = 10): Session[] {
+    logger.debug('getUserSessions', { userId, limit });
+    const stmt = this.db.prepare(
+      'SELECT * FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?'
+    );
+    return stmt.all(userId, limit) as Session[];
+  }
+
   updateSession(id: number, updates: Partial<Pick<Session, 'title' | 'status' | 'context'>>) {
     logger.info('Updating session', { id, updates });
     const fields = [];

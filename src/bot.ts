@@ -290,6 +290,125 @@ bot.command('experts', async (ctx) => {
   await ctx.reply(msg, { parse_mode: 'Markdown' });
 });
 
+bot.command('sessions', async (ctx) => {
+  logger.info('Received /sessions command', { userId: ctx.from?.id });
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+
+  const sessions = db.getUserSessions(user.id, 10);
+  if (sessions.length === 0) {
+    return await ctx.reply("У вас пока нет сессий.");
+  }
+
+  let msg = "*Ваши последние сессии:*\n\n";
+  sessions.forEach(s => {
+    const icon = s.status === 'active' ? '🟢' : s.status === 'completed' ? '🏁' : '📁';
+    const date = new Date(s.created_at).toLocaleDateString();
+    msg += `${icon} *#${s.id}* (${date}) — ${escapeMarkdown(s.title || 'Без названия')}\n`;
+  });
+
+  msg += "\nОткрыть сессию: /open `ID`\nПолучить отчет: /summary `ID`";
+  await ctx.reply(msg, { parse_mode: 'Markdown' });
+});
+
+bot.command('open', async (ctx) => {
+  logger.info('Received /open command', { userId: ctx.from?.id, text: ctx.message?.text });
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+
+  const args = ctx.match;
+  if (!args) {
+    return await ctx.reply("Пожалуйста, укажите ID сессии: `/open ID`", { parse_mode: 'Markdown' });
+  }
+  const sessionId = parseInt(args as string);
+  if (isNaN(sessionId)) {
+    return await ctx.reply("Некорректный ID сессии.");
+  }
+
+  const session = db.getSession(sessionId);
+  if (!session || session.user_id !== user.id) {
+    return await ctx.reply("Сессия не найдена или доступ запрещен.");
+  }
+
+  if (session.status === 'active') {
+    return await ctx.reply("Эта сессия уже активна.");
+  }
+
+  const currentActive = db.getActiveSession(user.id);
+  if (currentActive) {
+    db.updateSession(currentActive.id, { status: 'completed' });
+    await ctx.reply(`Сессия #${currentActive.id} была автоматически завершена.`);
+  }
+
+  db.updateSession(session.id, { status: 'active' });
+  await ctx.reply(`✅ Сессия #${session.id} снова активна! Продолжайте обсуждение.`);
+
+  // Восстанавливаем контекст (если нужно, можно вывести последнее сообщение)
+  const messages = db.getSessionMessages(session.id);
+  if (messages.length > 0) {
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg.role === 'assistant') {
+      await ctx.reply("Последнее сообщение от бота:\n" + lastMsg.content);
+    }
+  }
+});
+
+bot.command('summary', async (ctx) => {
+  logger.info('Received /summary command', { userId: ctx.from?.id, text: ctx.message?.text });
+  if (!ctx.from) return;
+  const user = db.getUser(ctx.from.id)!;
+
+  const args = ctx.match;
+  if (!args) {
+    // Если ID не передан, пробуем взять для активной сессии
+    const activeSession = db.getActiveSession(user.id);
+    if (activeSession && activeSession.status === 'completed') {
+      // Should not happen really if status is checked correctly
+    }
+    if (activeSession) {
+      // Для активной сессии саммари может еще не быть, но можно попробовать найти
+      // Но логичнее просить ID
+      return await ctx.reply("Пожалуйста, укажите ID сессии: `/summary ID`", { parse_mode: 'Markdown' });
+    }
+    return await ctx.reply("Пожалуйста, укажите ID сессии: `/summary ID`", { parse_mode: 'Markdown' });
+  }
+
+  const sessionId = parseInt(args as string);
+  if (isNaN(sessionId)) {
+    return await ctx.reply("Некорректный ID сессии.");
+  }
+
+  const session = db.getSession(sessionId);
+  if (!session || session.user_id !== user.id) {
+    return await ctx.reply("Сессия не найдена или доступ запрещен.");
+  }
+
+  const messages = db.getSessionMessages(session.id);
+  const summaryMsg = messages.find(m => m.author_name === 'Mastermind Summary');
+
+  if (summaryMsg) {
+    await ctx.reply("Итоговый отчет по сессии:");
+    const summaryChunks = splitMessage(sanitizeForTelegram(summaryMsg.content));
+    for (const chunk of summaryChunks) {
+      await ctx.reply(chunk, { parse_mode: 'Markdown' });
+    }
+
+    try {
+      const summaryBuffer = Buffer.from(summaryMsg.content, 'utf-8');
+      const dateStr = new Date(session.created_at).toISOString().split('T')[0];
+      await ctx.replyWithDocument(new InputFile(summaryBuffer, `session_${session.id}_summary_${dateStr}.md`), {
+        caption: "📄 Полный отчет о сессии"
+      });
+    } catch (err) {
+      logger.error('Error sending summary file:', err);
+    }
+
+  } else {
+    // Если саммари нет (сессия старая или не завершена корректно)
+    await ctx.reply("Для этой сессии автоматический отчет не найден.");
+  }
+});
+
 // --- Callback Handlers ---
 
 bot.callbackQuery("approve_experts", async (ctx) => {
