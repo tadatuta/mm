@@ -219,7 +219,9 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
   // 5. Отправляем сообщение с кнопками управления
   const keyboard = getDiscussionKeyboard(experts, nextIndex);
 
-  const fullResponse = `*${escapeMarkdown(currentExpert.name)}:*\n${sanitizeForTelegram(response)}`;
+  const fullResponse = response.includes(currentExpert.name) ?
+    sanitizeForTelegram(response) :
+    `*${escapeMarkdown(currentExpert.name)}:*\n${sanitizeForTelegram(response)}`;
   const responseChunks = splitMessage(fullResponse);
 
   for (let i = 0; i < responseChunks.length; i++) {
@@ -314,7 +316,11 @@ bot.callbackQuery("approve_experts", async (ctx) => {
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
   } catch { /* ignore */ }
 
-  await ctx.reply("Отлично, начинаем работу! Первый вопрос задаст наш эксперт.");
+  const firstExpertName = (sessionContext.experts && sessionContext.experts.length > 0)
+    ? sessionContext.experts[0].name
+    : "наш эксперт";
+
+  await ctx.reply(`Отлично, начинаем работу! Первый вопрос задаст ${firstExpertName}.`);
   await ctx.answerCallbackQuery("Состав утвержден!");
 
   // Запускаем первого эксперта (индекс 0)
