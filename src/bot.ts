@@ -1,7 +1,7 @@
 import { Bot, Context, InlineKeyboard } from 'grammy';
 import { config } from './config/env';
 import { db, Session } from './services/database';
-import { llm, ExpertRole } from './services/llm';
+import { llm, ExpertRole, SuggestExpertsResponse } from './services/llm';
 import { logger } from './utils/logger';
 import { splitMessage, escapeMarkdown, sanitizeForTelegram } from './utils/telegram';
 import OpenAI from 'openai';
@@ -72,7 +72,7 @@ function getDiscussionKeyboard(experts: ExpertRole[], currentExpertIndex: number
 }
 
 // Helper to process LLM result (extracted)
-async function processExpertSuggestionResult(ctx: MyContext, sessionDb: Session, result: any, problemDescription: string) {
+async function processExpertSuggestionResult(ctx: MyContext, sessionDb: Session, result: SuggestExpertsResponse, problemDescription: string) {
   const sessionContext = getSessionContext(sessionDb);
 
   if (result.questions && result.questions.length > 0) {

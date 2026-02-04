@@ -19,6 +19,11 @@ export interface ExpertRole {
   system_prompt: string;
 }
 
+export interface SuggestExpertsResponse {
+  experts: ExpertRole[];
+  questions?: string[];
+}
+
 export class LlmService {
   private provider: ILLMProvider;
 
@@ -89,8 +94,10 @@ export class LlmService {
     }
   }
 
+
+
   // Анализ проблемы и подбор экспертов
-  async suggestExperts(problemDescription: string): Promise<{ experts: ExpertRole[], questions?: string[] }> {
+  async suggestExperts(problemDescription: string): Promise<SuggestExpertsResponse> {
     const prompt = `
       Ты - опытный организатор стратегических сессий и мозговых штурмов. 
       Пользователь описал следующую проблему/задачу: "${problemDescription}".
