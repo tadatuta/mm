@@ -1,4 +1,4 @@
-import { Bot, Context, InlineKeyboard } from 'grammy';
+import { Bot, Context, InlineKeyboard, InputFile } from 'grammy';
 import { config } from './config/env';
 import { db, Session } from './services/database';
 import { llm, ExpertRole, SuggestExpertsResponse } from './services/llm';
@@ -404,6 +404,18 @@ bot.callbackQuery("finish_session", async (ctx) => {
     const summaryChunks = splitMessage(sanitizeForTelegram(summary));
     for (const chunk of summaryChunks) {
       await ctx.reply(chunk, { parse_mode: 'Markdown' });
+    }
+
+    // Отправляем файл с саммари
+    try {
+      const summaryBuffer = Buffer.from(summary, 'utf-8');
+      const dateStr = new Date().toISOString().split('T')[0];
+      await ctx.replyWithDocument(new InputFile(summaryBuffer, `session_summary_${dateStr}.md`), {
+        caption: "📄 Полный отчет о сессии"
+      });
+    } catch (err) {
+      logger.error('Error sending summary file:', err);
+      // Не блокируем завершение, если файл не ушел
     }
 
     await ctx.reply("Сессия завершена. Чтобы начать новую, введите /start");
