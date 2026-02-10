@@ -169,7 +169,6 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
   const messages = db.getSessionMessages(sessionDb.id);
 
   // 3. Формируем контекст для LLM
-  // 3. Формируем контекст для LLM
   const facts = db.getFacts(sessionDb.user_id);
   const factsStr = facts.map(f => f.content).join("\n");
   const systemPrompt = llm.getExpertGoalPrompt(currentExpert, sessionContext.problem || '', factsStr);
