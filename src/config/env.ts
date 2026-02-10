@@ -6,10 +6,6 @@ if (!process.env.BOT_TOKEN) {
   throw new Error('BOT_TOKEN is not defined in .env');
 }
 
-if (!process.env.OPENAI_API_KEY) {
-  throw new Error('OPENAI_API_KEY is not defined in .env');
-}
-
 export const config = {
   botToken: process.env.BOT_TOKEN,
   llm: {
