@@ -226,6 +226,11 @@ export class DatabaseService {
     const result = stmt.run(id);
     return result.changes > 0;
   }
+
+  close() {
+    logger.info('Closing database connection');
+    this.db.close();
+  }
 }
 
 // Экспортируем синглтон для простоты использования

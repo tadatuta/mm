@@ -827,8 +827,21 @@ bot.on(['message:text', 'message:voice'], async (ctx) => {
 
 const startBot = async () => {
   logger.info('Starting Mastermind Bot...');
-  await bot.start();
+  await bot.start({
+    onStart: () => logger.info('Bot is running'),
+  });
 };
+
+// Graceful shutdown
+function shutdown(signal: string) {
+  logger.info(`Received ${signal}, shutting down gracefully...`);
+  bot.stop();
+  db.close();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 if (require.main === module) {
   startBot();
