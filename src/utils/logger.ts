@@ -1,7 +1,14 @@
 export type LogLevel = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
+const VALID_LEVELS: LogLevel[] = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
+
 class Logger {
-    private level: LogLevel = 'DEBUG'; // Default to detailed logs
+    private level: LogLevel;
+
+    constructor() {
+        const envLevel = (process.env.LOG_LEVEL || 'INFO').toUpperCase() as LogLevel;
+        this.level = VALID_LEVELS.includes(envLevel) ? envLevel : 'INFO';
+    }
 
     private format(level: LogLevel, message: string, meta?: unknown): string {
         const timestamp = new Date().toISOString();
