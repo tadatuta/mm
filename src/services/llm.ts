@@ -98,14 +98,13 @@ export class LlmService {
 
   // Анализ проблемы и подбор экспертов
   async suggestExperts(problemDescription: string, facts: string = ''): Promise<SuggestExpertsResponse> {
-    const prompt = `
-      Ты - опытный организатор стратегических сессий и мозговых штурмов. 
-      Пользователь описал следующую проблему/задачу: "${problemDescription}".
+    const systemPrompt = `
+      Ты - опытный организатор стратегических сессий и мозговых штурмов.
       
       ${facts ? `ИЗВЕСТНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ:\n${facts}\n` : ''}
 
       Твоя задача: 
-      1. Проанализировать запрос. Если информации НЕДОСТАТОЧНО для качественного подбора экспертов (запрос слишком короткий, размытый или абстрактный), сформулируй 1-3 уточняющих вопроса пользователю.
+      1. Проанализировать запрос пользователя. Если информации НЕДОСТАТОЧНО для качественного подбора экспертов (запрос слишком короткий, размытый или абстрактный), сформулируй 1-3 уточняющих вопроса пользователю.
       2. Если информации достаточно, подбери команду из нескольких виртуальных экспертов, которые помогут решить эту проблему с разных сторон.
       
       Критерии подбора (если информации достаточно):
@@ -145,7 +144,10 @@ export class LlmService {
     try {
       logger.debug('Suggesting experts for problem', { problemDescription });
       const response = await this.provider.chat(
-        [{ role: 'user', content: prompt }],
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: problemDescription }
+        ],
         { jsonMode: true }
       );
 
@@ -177,11 +179,9 @@ export class LlmService {
 
   // Пересборка экспертов по запросу пользователя
   async refineExperts(currentExperts: ExpertRole[], userRequest: string): Promise<ExpertRole[]> {
-    const prompt = `
+    const systemPrompt = `
       У нас есть текущий список экспертов (JSON):
       ${JSON.stringify(currentExperts)}
-
-      Пользователь хочет изменить состав команды: "${userRequest}".
 
       Твоя задача:
       1. Понять намерение пользователя (заменить кого-то конкретного, добавить нового, изменить всех или поменять стиль).
@@ -203,7 +203,10 @@ export class LlmService {
     try {
       logger.debug('Refining experts', { userRequest });
       const response = await this.provider.chat(
-        [{ role: 'user', content: prompt }],
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userRequest }
+        ],
         { jsonMode: true }
       );
 
@@ -220,10 +223,8 @@ export class LlmService {
 
   // Извлечение фактов из сообщения пользователя
   async extractFacts(userText: string, existingFacts: string): Promise<string[]> {
-    const prompt = `
+    const systemPrompt = `
       Ты – аналитик данных. Твоя задача – выделить ИСКЛЮЧИТЕЛЬНО важные и долгосрочные факты о пользователе из его сообщения.
-      
-      Сообщение пользователя: "${userText}"
       
       Уже известные факты:
       ${existingFacts || "(нет фактов)"}
@@ -245,7 +246,10 @@ export class LlmService {
     try {
       logger.debug('Extracting facts');
       const response = await this.provider.chat(
-        [{ role: 'user', content: prompt }],
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userText }
+        ],
         { jsonMode: true }
       );
 
