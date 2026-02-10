@@ -618,7 +618,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
   if (!sessionDb) return await ctx.answerCallbackQuery("Сессия уже завершена.");
 
   await ctx.answerCallbackQuery();
-  await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch { /* ignore */ }
 
   const loadingMsg = await ctx.reply("⏳ Эксперты подводят итоги и формируют протокол... Пожалуйста, подождите.");
 
