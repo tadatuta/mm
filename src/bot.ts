@@ -55,12 +55,25 @@ bot.use(async (ctx, next) => {
   await next();
 });
 
+// Типизированный контекст сессии
+interface SessionContext {
+  state: 'WAITING_FOR_PROBLEM' | 'APPROVING_EXPERTS' | 'DISCUSSION';
+  experts: ExpertRole[];
+  problem?: string;
+  currentExpertIndex?: number;
+}
+
+const DEFAULT_SESSION_CONTEXT: SessionContext = {
+  state: 'WAITING_FOR_PROBLEM',
+  experts: [],
+};
+
 // Хелпер для работы с контекстом сессии
-function getSessionContext(sessionDb: Session) {
+function getSessionContext(sessionDb: Session): SessionContext {
   try {
-    return JSON.parse(sessionDb.context || '{}');
+    return { ...DEFAULT_SESSION_CONTEXT, ...JSON.parse(sessionDb.context || '{}') };
   } catch {
-    return {};
+    return { ...DEFAULT_SESSION_CONTEXT };
   }
 }
 
@@ -144,7 +157,7 @@ async function processExpertSuggestionResult(ctx: MyContext, sessionDb: Session,
 async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpertIndex?: number) {
   logger.info(`Running discussion turn for session ${sessionDb.id}`, { forceExpertIndex });
   const sessionContext = getSessionContext(sessionDb);
-  const experts = sessionContext.experts as ExpertRole[];
+  const experts = sessionContext.experts;
   if (!experts || experts.length === 0) return;
 
   // 1. Определяем индекс эксперта
@@ -290,7 +303,7 @@ bot.command('experts', async (ctx) => {
   if (!sessionDb) return await ctx.reply("Нет активной сессии.");
 
   const ctxData = getSessionContext(sessionDb);
-  const experts = ctxData.experts as ExpertRole[];
+  const experts = ctxData.experts;
 
   if (!experts || experts.length === 0) {
     return await ctx.reply("Эксперты еще не назначены.");
@@ -368,7 +381,7 @@ bot.command('open', async (ctx) => {
 
   // Восстанавливаем контекст и клавиатуру
   if (state === 'APPROVING_EXPERTS') {
-    const experts = ctxData.experts as ExpertRole[];
+    const experts = ctxData.experts;
     let responseText = "Текущий состав команды:\n\n";
     if (experts) {
       experts.forEach((exp, index) => {
@@ -385,7 +398,7 @@ bot.command('open', async (ctx) => {
     await ctx.reply(responseText, { parse_mode: 'Markdown', reply_markup: keyboard });
 
   } else if (state === 'DISCUSSION') {
-    const experts = ctxData.experts as ExpertRole[];
+    const experts = ctxData.experts;
     const currentExpertIndex = ctxData.currentExpertIndex ?? 0;
 
     const messages = db.getSessionMessages(session.id);
@@ -657,7 +670,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
 
     // Сообщаем об ошибке и возвращаем кнопки
     await ctx.reply("Не удалось сформировать итоговый протокол. Пожалуйста, попробуйте еще раз.", {
-      reply_markup: getDiscussionKeyboard(sessionContext.experts as ExpertRole[], sessionContext.currentExpertIndex ?? 0)
+      reply_markup: getDiscussionKeyboard(sessionContext.experts, sessionContext.currentExpertIndex ?? 0)
     });
   }
 });
