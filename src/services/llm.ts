@@ -38,7 +38,7 @@ function extractJson(raw: string): unknown {
   }
 
   // Пытаемся найти JSON объект или массив
-  const jsonMatch = cleaned.match(/([\[{][\s\S]*[\]}])/);
+  const jsonMatch = cleaned.match(/([[{][\s\S]*[\]}])/);
   if (jsonMatch) {
     return JSON.parse(jsonMatch[1]);
   }

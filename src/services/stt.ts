@@ -64,7 +64,7 @@ export class YandexSTT {
             logger.info(`Yandex STT recognized: "${result}"`);
             return result;
 
-        } catch (error: any) {
+        } catch (error: unknown) {
             if (axios.isAxiosError(error)) {
                 logger.error("Yandex STT Axios Error:", {
                     status: error.response?.status,

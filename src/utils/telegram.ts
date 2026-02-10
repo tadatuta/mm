@@ -90,7 +90,7 @@ export function sanitizeForTelegram(text: string): string {
         let sanitized = part;
 
         // Replace bullet points (* or -) at the start of lines with • to avoid Markdown conflicts
-        sanitized = sanitized.replace(/(^|\n)\s*[\*\-](?=\s)/g, '$1•');
+        sanitized = sanitized.replace(/(^|\n)\s*[*-](?=\s)/g, '$1•');
 
         // Convert **bold** to *bold*
         sanitized = sanitized.split('**').join('*');
