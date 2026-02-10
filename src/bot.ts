@@ -110,7 +110,9 @@ async function processExpertSuggestionResult(ctx: MyContext, sessionDb: Session,
     // Эксперты подобраны
     const experts = result.experts;
 
-    let responseText = "Я подобрал для вас следующую команду:\n\n";
+    let responseText = result.isFallback
+      ? "⚠️ Не удалось подобрать экспертов под вашу задачу, использую стандартную команду:\n\n"
+      : "Я подобрал для вас следующую команду:\n\n";
     experts.forEach((exp: ExpertRole, index: number) => {
       responseText += `${index + 1}. *${escapeMarkdown(exp.name)}* — ${escapeMarkdown(exp.description)}\n`;
     });

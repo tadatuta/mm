@@ -22,6 +22,7 @@ export interface ExpertRole {
 export interface SuggestExpertsResponse {
   experts: ExpertRole[];
   questions?: string[];
+  isFallback?: boolean;
 }
 
 export class LlmService {
@@ -169,6 +170,7 @@ export class LlmService {
       logger.error('Error suggesting experts:', error);
       // Fallback in case of error
       return {
+        isFallback: true,
         experts: [
           { name: "Коуч", description: "Помогает структурировать мысли", system_prompt: "Ты опытный бизнес-коуч. Задавай открытые вопросы. Помогай пользователю найти ответ самому." },
           { name: "Критик", description: "Ищет слабые места", system_prompt: "Ты конструктивный критик. Твоя цель - найти риски в плане. Будь жестким, но справедливым." }
