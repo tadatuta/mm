@@ -25,6 +25,28 @@ export interface SuggestExpertsResponse {
   isFallback?: boolean;
 }
 
+/**
+ * Извлекает JSON из ответа LLM, который может быть обёрнут в ```json блоки
+ * или содержать текст до/после JSON.
+ */
+function extractJson(raw: string): unknown {
+  // Убираем markdown code fences
+  let cleaned = raw.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenceMatch) {
+    cleaned = fenceMatch[1].trim();
+  }
+
+  // Пытаемся найти JSON объект или массив
+  const jsonMatch = cleaned.match(/([\[{][\s\S]*[\]}])/);
+  if (jsonMatch) {
+    return JSON.parse(jsonMatch[1]);
+  }
+
+  // Последний шанс — парсим как есть
+  return JSON.parse(cleaned);
+}
+
 export class LlmService {
   private provider: ILLMProvider;
 
@@ -157,15 +179,15 @@ export class LlmService {
         return { experts: [] };
       }
 
-      const parsed = JSON.parse(response);
+      const parsed = extractJson(response) as Record<string, unknown>;
 
       if (parsed.questions && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
         logger.debug('LLM asked clarifying questions', { count: parsed.questions.length });
         return { experts: [], questions: parsed.questions };
       }
 
-      logger.debug('Experts suggested successfully', { count: parsed.experts?.length || parsed.length });
-      return { experts: parsed.experts || parsed };
+      logger.debug('Experts suggested successfully', { count: (parsed.experts as unknown[])?.length || 0 });
+      return { experts: (parsed.experts || parsed) as ExpertRole[] };
     } catch (error) {
       logger.error('Error suggesting experts:', error);
       // Fallback in case of error
@@ -214,9 +236,9 @@ export class LlmService {
 
       if (!response) return currentExperts;
 
-      const parsed = JSON.parse(response);
+      const parsed = extractJson(response) as Record<string, unknown>;
       logger.debug('Experts refined successfully');
-      return parsed.experts || parsed;
+      return (parsed.experts || parsed) as ExpertRole[];
     } catch (error) {
       logger.error('Error refining experts:', error);
       return currentExperts;
@@ -257,7 +279,7 @@ export class LlmService {
 
       if (!response) return [];
 
-      const parsed = JSON.parse(response);
+      const parsed = extractJson(response) as Record<string, unknown>;
       const facts = parsed.facts || parsed; // Handle { facts: [...] } or [...]
 
       if (Array.isArray(facts) && facts.length > 0) {
