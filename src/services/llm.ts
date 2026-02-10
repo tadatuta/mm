@@ -50,8 +50,8 @@ function extractJson(raw: string): unknown {
 export class LlmService {
   private provider: ILLMProvider;
 
-  constructor() {
-    this.provider = this.createProvider();
+  constructor(provider?: ILLMProvider) {
+    this.provider = provider || this.createProvider();
   }
 
   private createProvider(): ILLMProvider {

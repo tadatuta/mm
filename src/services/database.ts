@@ -42,18 +42,18 @@ export interface Fact {
 export class DatabaseService {
   private db: Database.Database;
 
-  constructor() {
-    const dbPath = process.env.DB_PATH || 'data/mastermind.db';
+  constructor(dbPath?: string) {
+    const resolvedPath = dbPath || process.env.DB_PATH || 'data/mastermind.db';
 
-    logger.info(`Initializing database at ${dbPath}`);
+    logger.info(`Initializing database at ${resolvedPath}`);
 
-    const dir = path.dirname(dbPath);
+    const dir = path.dirname(resolvedPath);
     if (!fs.existsSync(dir)) {
       logger.info(`Creating database directory: ${dir}`);
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    this.db = new Database(dbPath);
+    this.db = new Database(resolvedPath);
     this.init();
   }
 
