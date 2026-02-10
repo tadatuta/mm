@@ -710,7 +710,7 @@ bot.on(['message:text', 'message:voice'], async (ctx) => {
       if (!path) throw new Error("File path is missing");
 
       const fileUrl = `https://api.telegram.org/file/bot${config.botToken}/${path}`;
-      logger.debug(`Downloading voice message from ${fileUrl}`);
+      logger.debug(`Downloading voice message, file_path: ${path}`);
 
       const response = await axios.get(fileUrl, { responseType: 'arraybuffer' });
       const buffer = Buffer.from(response.data);
