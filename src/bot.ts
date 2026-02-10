@@ -1,4 +1,5 @@
 import { Bot, Context, InlineKeyboard, InputFile } from 'grammy';
+import { limit } from '@grammyjs/ratelimiter';
 import { config } from './config/env';
 import { db, Session } from './services/database';
 import { llm, ExpertRole, SuggestExpertsResponse } from './services/llm';
@@ -25,6 +26,18 @@ bot.catch(async (err) => {
   }
 });
 
+// Rate limiter: 15 запросов в минуту на пользователя
+bot.use(limit({
+  timeFrame: 60000,
+  limit: 15,
+  onLimitExceeded: async (ctx) => {
+    logger.warn(`Rate limit exceeded for user ${ctx.from?.id}`);
+    await ctx.reply('⏳ Слишком много запросов. Пожалуйста, подождите минуту.');
+  },
+  keyGenerator: (ctx) => {
+    return ctx.from?.id.toString();
+  },
+}));
 
 // Middleware для регистрации пользователя
 bot.use(async (ctx, next) => {
