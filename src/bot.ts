@@ -4,6 +4,8 @@ import { db, Session } from './services/database';
 import { llm, ExpertRole, SuggestExpertsResponse } from './services/llm';
 import { logger } from './utils/logger';
 import { splitMessage, escapeMarkdown, sanitizeForTelegram } from './utils/telegram';
+import { YandexSTT } from './services/stt';
+import axios from 'axios';
 import OpenAI from 'openai';
 
 // Расширяем контекст (если нужно будет в будущем)
@@ -677,12 +679,47 @@ bot.on("callback_query:data", async (ctx) => {
 });
 
 
-// --- Text Message Handler ---
+// --- Text & Voice Message Handler ---
 
-bot.on('message:text', async (ctx) => {
-  logger.info('Text message received', { text: ctx.message.text, userId: ctx.from?.id });
+bot.on(['message:text', 'message:voice'], async (ctx) => {
+  logger.info('Message received', { type: ctx.message.text ? 'text' : 'voice', userId: ctx.from?.id });
   if (!ctx.from) return;
   const user = db.getUser(ctx.from.id)!;
+
+  let text = ctx.message.text;
+
+  // Handle Voice
+  if (ctx.message.voice) {
+    try {
+      await ctx.replyWithChatAction('typing');
+      const file = await ctx.getFile();
+      const path = file.file_path;
+      if (!path) throw new Error("File path is missing");
+
+      const fileUrl = `https://api.telegram.org/file/bot${config.botToken}/${path}`;
+      logger.debug(`Downloading voice message from ${fileUrl}`);
+
+      const response = await axios.get(fileUrl, { responseType: 'arraybuffer' });
+      const buffer = Buffer.from(response.data);
+
+      text = await YandexSTT.recognize(buffer);
+
+      if (!text) {
+        await ctx.reply("Не удалось распознать голосовое сообщение.");
+        return;
+      }
+
+      await ctx.reply(`🎤 *Распознано:* ${escapeMarkdown(text)}`, { parse_mode: 'Markdown' });
+
+    } catch (err) {
+      logger.error('Error processing voice message:', err);
+      await ctx.reply("Произошла ошибка при обработке голосового сообщения.");
+      return;
+    }
+  }
+
+  if (!text) return; // Should not happen if STT works or it is text
+
 
   let sessionDb = db.getActiveSession(user.id);
   if (!sessionDb) {
@@ -694,14 +731,14 @@ bot.on('message:text', async (ctx) => {
   const sessionContext = getSessionContext(sessionDb);
   const state = sessionContext.state || 'WAITING_FOR_PROBLEM';
 
-  db.addMessage(sessionDb.id, 'user', ctx.message.text);
+  db.addMessage(sessionDb.id, 'user', text);
 
   if (state === 'WAITING_FOR_PROBLEM') {
     await ctx.reply('Анализирую вашу задачу...');
 
     // Склеиваем с предыдущим контекстом, если он был
     const previousProblem = sessionContext.problem || '';
-    const fullProblemDescription = previousProblem ? `${previousProblem}\n\n${ctx.message.text}` : ctx.message.text;
+    const fullProblemDescription = previousProblem ? `${previousProblem}\n\n${text}` : text;
 
     const facts = db.getFacts(user.id);
     const factsStr = facts.map(f => f.content).join("\n");
@@ -714,7 +751,7 @@ bot.on('message:text', async (ctx) => {
   } else if (state === 'APPROVING_EXPERTS') {
     await ctx.reply("Понял, вношу правки в состав экспертов...");
     try {
-      const newExperts = await llm.refineExperts(sessionContext.experts, ctx.message.text);
+      const newExperts = await llm.refineExperts(sessionContext.experts, text);
       sessionContext.experts = newExperts;
       const newContextStr = JSON.stringify(sessionContext);
       db.updateSession(sessionDb.id, { context: newContextStr });
@@ -755,7 +792,7 @@ bot.on('message:text', async (ctx) => {
       const allFacts = db.getFacts(user.id);
       const factsStr = allFacts.map(f => f.content).join("\n");
 
-      const newFacts = await llm.extractFacts(ctx.message.text, factsStr);
+      const newFacts = await llm.extractFacts(text, factsStr);
 
       if (newFacts.length > 0) {
         newFacts.forEach(factContent => {
