@@ -425,16 +425,6 @@ bot.command('summary', async (ctx) => {
 
   const args = ctx.match;
   if (!args) {
-    // Если ID не передан, пробуем взять для активной сессии
-    const activeSession = db.getActiveSession(user.id);
-    if (activeSession && activeSession.status === 'completed') {
-      // Should not happen really if status is checked correctly
-    }
-    if (activeSession) {
-      // Для активной сессии саммари может еще не быть, но можно попробовать найти
-      // Но логичнее просить ID
-      return await ctx.reply("Пожалуйста, укажите ID сессии: `/summary ID`", { parse_mode: 'Markdown' });
-    }
     return await ctx.reply("Пожалуйста, укажите ID сессии: `/summary ID`", { parse_mode: 'Markdown' });
   }
 
