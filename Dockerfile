@@ -6,20 +6,22 @@ RUN apk add --no-cache python3 make g++
 
 WORKDIR /app
 
-# Install dependencies first
+# Install all dependencies (including devDependencies for tsc)
 COPY package.json package-lock.json ./
-RUN npm install
+RUN npm ci
 
 # Copy source and build
 COPY tsconfig.json ./
 COPY src ./src
 RUN npx tsc
 
-# Production stage
-FROM node:20-alpine AS runner
+# Production dependencies stage (same platform, same native binaries)
+FROM builder AS deps
+RUN rm -rf node_modules
+RUN npm ci --only=production
 
-# Install runtime dependencies for native modules
-RUN apk add --no-cache python3 make g++
+# Production stage — clean, no build tools
+FROM node:20-alpine AS runner
 
 WORKDIR /app
 
@@ -29,16 +31,16 @@ RUN chown -R node:node /app
 # Create non-root user
 USER node
 
-# Copy package files
-COPY --chown=node:node package.json package-lock.json ./
+# Copy production node_modules from deps stage (includes pre-built native modules)
+COPY --chown=node:node --from=deps /app/node_modules ./node_modules
 
-# Install ONLY production dependencies
-RUN npm ci --only=production
+# Copy package.json (needed for runtime)
+COPY --chown=node:node package.json ./
 
 # Copy built artifacts
 COPY --chown=node:node --from=builder /app/dist ./dist
 
-# Create config/data directories
+# Create data directory
 RUN mkdir -p data && chown -R node:node data
 
 # Environment setup
