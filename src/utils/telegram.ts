@@ -36,13 +36,14 @@ export function splitMessage(text: string, limit: number = 4096): string[] {
                 let remainingLine = line;
                 while (remainingLine.length > 0) {
                     const chunk = remainingLine.substring(0, limit);
-                    // If we just filled a chunk exactly or near exactly, push it
-                    if (chunk.length < limit || remainingLine.length === chunk.length) {
-                        currentChunk = chunk;
-                    } else {
-                        chunks.push(chunk);
-                    }
                     remainingLine = remainingLine.substring(limit);
+                    if (remainingLine.length > 0) {
+                        // More remains — push this full chunk
+                        chunks.push(chunk);
+                    } else {
+                        // Last piece — keep as currentChunk for potential merging with next line
+                        currentChunk = chunk;
+                    }
                 }
             } else {
                 currentChunk = line;
