@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 import { ILLMProvider, LLMMessage } from './providers/interfaces';
 import { OpenAIProvider } from './providers/OpenAIProvider';
 import { YandexProvider } from './providers/YandexProvider';
+import { GeminiProvider } from './providers/GeminiProvider';
 import { Message } from './database';
 
 export const TELEGRAM_FORMATTING_CONTEXT = `
@@ -85,6 +86,19 @@ export class LlmService {
           config.perplexity.baseUrl,
           config.perplexity.defaultModel,
           { ignoreJsonMode: true }
+        );
+
+      case 'gemini':
+        if (!config.gemini.projectId) {
+          throw new Error('Google Cloud project ID missing');
+        }
+        if (!config.gemini.credentialsPath) {
+          throw new Error('GOOGLE_APPLICATION_CREDENTIALS missing');
+        }
+        return new GeminiProvider(
+          config.gemini.projectId,
+          config.gemini.location,
+          config.gemini.defaultModel
         );
 
       case 'openai':

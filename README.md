@@ -10,7 +10,7 @@ Telegram-бот для персонального консультировани
 
 ## 🛠 Технологии
 - [grammY](https://grammy.dev/) (Telegram Bot Framework)
-- [OpenAI API](https://openai.com/api/) (LLM)
+- [OpenAI API](https://openai.com/api/) / [Gemini Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference) (LLM)
 - [SQLite](https://sqlite.org/) (Локальное хранение сессий)
 - [TypeScript](https://www.typescriptlang.org/)
 
@@ -31,7 +31,17 @@ Telegram-бот для персонального консультировани
    Создайте файл `.env` (на основе `.env.example`):
    ```env
    BOT_TOKEN=твой_токен_телеграм
+   LLM_PROVIDER=openai
    OPENAI_API_KEY=твой_ключ_openai
+   ```
+
+   Для Gemini через Vertex AI:
+   ```env
+   LLM_PROVIDER=gemini
+   GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account-key.json
+   GOOGLE_CLOUD_PROJECT=your-gcp-project-id
+   GOOGLE_CLOUD_LOCATION=us-central1
+   GEMINI_MODEL=gemini-3-flash-preview
    ```
 
 4. **Запустите в режиме разработки:**

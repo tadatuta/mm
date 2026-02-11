@@ -9,7 +9,7 @@ if (!process.env.BOT_TOKEN) {
 export const config = {
   botToken: process.env.BOT_TOKEN,
   llm: {
-    provider: (process.env.LLM_PROVIDER || 'openai') as 'openai' | 'yandex' | 'perplexity' | 'openrouter',
+    provider: (process.env.LLM_PROVIDER || 'openai') as 'openai' | 'yandex' | 'perplexity' | 'openrouter' | 'gemini',
   },
   openai: {
     apiKey: process.env.OPENAI_API_KEY,
@@ -31,5 +31,11 @@ export const config = {
     apiKey: process.env.OPENROUTER_API_KEY,
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: process.env.OPENROUTER_MODEL || 'openai/gpt-3.5-turbo',
+  },
+  gemini: {
+    credentialsPath: process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    projectId: process.env.GOOGLE_CLOUD_PROJECT,
+    location: process.env.GOOGLE_CLOUD_LOCATION || 'us-central1',
+    defaultModel: process.env.GEMINI_MODEL || 'gemini-3-flash-preview',
   }
 };
