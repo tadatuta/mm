@@ -56,20 +56,20 @@ bot.use(async (ctx, next) => {
 });
 
 // Типизированный контекст сессии
-interface SessionContext {
+export interface SessionContext {
   state: 'WAITING_FOR_PROBLEM' | 'APPROVING_EXPERTS' | 'DISCUSSION';
   experts: ExpertRole[];
   problem?: string;
   currentExpertIndex?: number;
 }
 
-const DEFAULT_SESSION_CONTEXT: SessionContext = {
+export const DEFAULT_SESSION_CONTEXT: SessionContext = {
   state: 'WAITING_FOR_PROBLEM',
   experts: [],
 };
 
 // Хелпер для работы с контекстом сессии
-function getSessionContext(sessionDb: Session): SessionContext {
+export function getSessionContext(sessionDb: Session): SessionContext {
   try {
     return { ...DEFAULT_SESSION_CONTEXT, ...JSON.parse(sessionDb.context || '{}') };
   } catch {

@@ -29,7 +29,7 @@ export interface SuggestExpertsResponse {
  * Извлекает JSON из ответа LLM, который может быть обёрнут в ```json блоки
  * или содержать текст до/после JSON.
  */
-function extractJson(raw: string): unknown {
+export function extractJson(raw: string): unknown {
   // Убираем markdown code fences
   let cleaned = raw.trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);

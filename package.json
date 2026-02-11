@@ -6,7 +6,9 @@
   "scripts": {
     "start": "ts-node src/bot.ts",
     "dev": "nodemon --watch 'src/**/*.ts' --exec 'ts-node' src/bot.ts",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "lint": "eslint ."
   },
   "keywords": [],
@@ -30,6 +32,7 @@
     "nodemon": "^3.1.11",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.54.0"
+    "typescript-eslint": "^8.54.0",
+    "vitest": "^4.0.18"
   }
 }
