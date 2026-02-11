@@ -145,7 +145,7 @@ export class DatabaseService {
   getActiveSession(userId: number): Session | undefined {
     logger.debug('getActiveSession', { userId });
     const stmt = this.db.prepare(
-      "SELECT * FROM sessions WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
+      "SELECT * FROM sessions WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC, id DESC LIMIT 1"
     );
     return stmt.get(userId) as Session | undefined;
   }
@@ -153,7 +153,7 @@ export class DatabaseService {
   getUserSessions(userId: number, limit: number = 10): Session[] {
     logger.debug('getUserSessions', { userId, limit });
     const stmt = this.db.prepare(
-      'SELECT * FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?'
+      'SELECT * FROM sessions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?'
     );
     return stmt.all(userId, limit) as Session[];
   }
@@ -202,7 +202,7 @@ export class DatabaseService {
 
   getSessionMessages(sessionId: number): Message[] {
     logger.debug('getSessionMessages', { sessionId });
-    const stmt = this.db.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC');
+    const stmt = this.db.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC, id ASC');
     return stmt.all(sessionId) as Message[];
   }
 
@@ -221,7 +221,7 @@ export class DatabaseService {
 
   getFacts(userId: number): Fact[] {
     logger.debug('getFacts', { userId });
-    const stmt = this.db.prepare('SELECT * FROM facts WHERE user_id = ? ORDER BY created_at ASC');
+    const stmt = this.db.prepare('SELECT * FROM facts WHERE user_id = ? ORDER BY created_at ASC, id ASC');
     return stmt.all(userId) as Fact[];
   }
 

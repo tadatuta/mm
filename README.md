@@ -33,6 +33,8 @@ Telegram-бот для персонального консультировани
    BOT_TOKEN=твой_токен_телеграм
    LLM_PROVIDER=openai
    OPENAI_API_KEY=твой_ключ_openai
+   # опционально: override шаблонов промптов (JSON)
+   PROMPT_TEMPLATES_PATH=./data/prompt-templates.override.json
    ```
 
    Для Gemini через Vertex AI:
@@ -59,3 +61,4 @@ Telegram-бот для персонального консультировани
 ## 📄 Документация
 - [SPECIFICATION.md](./SPECIFICATION.md) — подробное техническое описание.
 - [CURRENT.md](./CURRENT.md) — текущий статус разработки и ближайший план.
+- [docs/PROMPTS.md](./docs/PROMPTS.md) — как быстро экспериментировать с промптами.

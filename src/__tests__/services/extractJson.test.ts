@@ -27,6 +27,11 @@ describe('extractJson', () => {
         expect(extractJson(input)).toEqual({ experts: [] });
     });
 
+    it('skips invalid fragments and parses the next valid JSON block', () => {
+        const input = 'Noise {not: json} then valid {"experts": [{"name": "A"}]}';
+        expect(extractJson(input)).toEqual({ experts: [{ name: 'A' }] });
+    });
+
     it('handles JSON with whitespace', () => {
         const input = '  \n  { "experts": [] }  \n  ';
         expect(extractJson(input)).toEqual({ experts: [] });

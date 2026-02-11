@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getSessionContext, DEFAULT_SESSION_CONTEXT } from '../../bot';
+import { DEFAULT_SESSION_CONTEXT, getSessionContext } from '../../domain/sessionContext';
 import type { Session } from '../../services/database';
 
 function makeSession(context?: string): Session {

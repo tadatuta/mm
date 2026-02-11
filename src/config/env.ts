@@ -8,6 +8,9 @@ if (!process.env.BOT_TOKEN) {
 
 export const config = {
   botToken: process.env.BOT_TOKEN,
+  prompts: {
+    templatesPath: process.env.PROMPT_TEMPLATES_PATH,
+  },
   llm: {
     provider: (process.env.LLM_PROVIDER || 'openai') as 'openai' | 'yandex' | 'perplexity' | 'openrouter' | 'gemini',
   },

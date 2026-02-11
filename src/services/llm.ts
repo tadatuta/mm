@@ -1,24 +1,19 @@
 import OpenAI from 'openai';
 import { config } from '../config/env';
+import type { ExpertRole } from '../domain/expert';
 import { logger } from '../utils/logger';
 import { ILLMProvider, LLMMessage } from './providers/interfaces';
 import { OpenAIProvider } from './providers/OpenAIProvider';
 import { YandexProvider } from './providers/YandexProvider';
 import { GeminiProvider } from './providers/GeminiProvider';
 import { Message } from './database';
-
-export const TELEGRAM_FORMATTING_CONTEXT = `
-**Контекст вывода: Telegram.** Пиши так, чтобы сообщение корректно отображалось в Telegram-клиенте и выглядело нативно (без разметки, которую Telegram не поддерживает).
-— Уместно использовать жирный, курсив, моноширинный текст (для кода/команд), цитаты, встроенные ссылки.
-- Не используй Markdown/HTML, которые заведомо не отрендерятся в Telegram как ожидается (сложные таблицы, вложенные списки, экзотическая разметка); если нужна таблица — преобразуй в простой текст с разделителями.
-- Сохраняй короткие абзацы и пустые строки между смысловыми блоками — так сообщения читаются лучше в мессенджере.
-`;
-
-export interface ExpertRole {
-  name: string;
-  description: string;
-  system_prompt: string;
-}
+import {
+  buildExpertGoalPrompt,
+  buildExtractFactsPrompt,
+  buildRefineExpertsPrompt,
+  buildSuggestExpertsPrompt,
+  buildSummaryPrompt,
+} from './prompts';
 
 export interface SuggestExpertsResponse {
   experts: ExpertRole[];
@@ -26,11 +21,82 @@ export interface SuggestExpertsResponse {
   isFallback?: boolean;
 }
 
+export type { ExpertRole } from '../domain/expert';
+
 /**
  * Извлекает JSON из ответа LLM, который может быть обёрнут в ```json блоки
  * или содержать текст до/после JSON.
  */
 export function extractJson(raw: string): unknown {
+  const tryParse = (value: string): unknown => JSON.parse(value);
+
+  const parseJsonFragment = (value: string): unknown | undefined => {
+    const openingChars = new Set(['{', '[']);
+    const matchingChar: Record<string, string> = {
+      '{': '}',
+      '[': ']',
+    };
+
+    outerLoop:
+    for (let start = 0; start < value.length; start++) {
+      const firstChar = value[start];
+      if (!openingChars.has(firstChar)) continue;
+
+      const stack: string[] = [firstChar];
+      let inString = false;
+      let isEscaped = false;
+
+      for (let i = start + 1; i < value.length; i++) {
+        const currentChar = value[i];
+
+        if (inString) {
+          if (isEscaped) {
+            isEscaped = false;
+            continue;
+          }
+
+          if (currentChar === '\\') {
+            isEscaped = true;
+            continue;
+          }
+
+          if (currentChar === '"') {
+            inString = false;
+          }
+          continue;
+        }
+
+        if (currentChar === '"') {
+          inString = true;
+          continue;
+        }
+
+        if (openingChars.has(currentChar)) {
+          stack.push(currentChar);
+          continue;
+        }
+
+        if (currentChar === '}' || currentChar === ']') {
+          const opening = stack.pop();
+          if (!opening || matchingChar[opening] !== currentChar) {
+            break;
+          }
+
+          if (stack.length === 0) {
+            const fragment = value.slice(start, i + 1);
+            try {
+              return tryParse(fragment);
+            } catch {
+              continue outerLoop;
+            }
+          }
+        }
+      }
+    }
+
+    return undefined;
+  };
+
   // Убираем markdown code fences
   let cleaned = raw.trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
@@ -38,14 +104,17 @@ export function extractJson(raw: string): unknown {
     cleaned = fenceMatch[1].trim();
   }
 
-  // Пытаемся найти JSON объект или массив
-  const jsonMatch = cleaned.match(/([[{][\s\S]*[\]}])/);
-  if (jsonMatch) {
-    return JSON.parse(jsonMatch[1]);
+  try {
+    return tryParse(cleaned);
+  } catch {
+    const parsedFragment = parseJsonFragment(cleaned);
+    if (parsedFragment !== undefined) {
+      return parsedFragment;
+    }
   }
 
-  // Последний шанс — парсим как есть
-  return JSON.parse(cleaned);
+  // Последний шанс — бросаем исходную ошибку парсинга
+  return tryParse(cleaned);
 }
 
 export class LlmService {
@@ -135,48 +204,7 @@ export class LlmService {
 
   // Анализ проблемы и подбор экспертов
   async suggestExperts(problemDescription: string, facts: string = ''): Promise<SuggestExpertsResponse> {
-    const systemPrompt = `
-      Ты - опытный организатор стратегических сессий и мозговых штурмов.
-      
-      ${facts ? `ИЗВЕСТНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ:\n${facts}\n` : ''}
-
-      Твоя задача: 
-      1. Проанализировать запрос пользователя. Если информации НЕДОСТАТОЧНО для качественного подбора экспертов (запрос слишком короткий, размытый или абстрактный), сформулируй 1-3 уточняющих вопроса пользователю.
-      2. Если информации достаточно, подбери команду из нескольких виртуальных экспертов, которые помогут решить эту проблему с разных сторон.
-      
-      Критерии подбора (если информации достаточно):
-      1. **Разнообразие взглядов**: Нужны разные подходы (например, Оптимист-визионер, Прагматик-циник, Профильный специалист).
-      2. **Конфликтность**: Эксперты должны иметь потенциал для спора, чтобы рождалась истина.
-      3. **Полезность**: Каждый эксперт должен давать применимые советы.
-      4. **Персонализация**: Учитывай известные факты о пользователе (например, если он вегетарианец, не предлагай мясника, если это не требуется для спора).
-
-      Для каждого эксперта придумай:
-      1. **Имя роли** (например, "Маркетолог", "Скептик", "Технический директор").
-      2. **Краткое описание** (для пользователя: почему он здесь нужен).
-      3. **Системный промпт** (инструкция для AI). В системном промпте укажи:
-         - Тон общения (дерзкий, спокойный, академичный и т.д.).
-         - Ключевые фокусы внимания.
-         - Пример стиля речи (если уместно).
-      
-      Верни ответ СТРОГО в формате JSON.
-      
-      ВАРИАНТ 1 (Есть вопросы):
-      {
-        "questions": ["Вопрос 1", "Вопрос 2"]
-      }
-
-      ВАРИАНТ 2 (Подобраны эксперты):
-      {
-        "experts": [
-          {
-            "name": "...",
-            "description": "...",
-            "system_prompt": "..."
-          }
-        ]
-      }
-      Не пиши ничего кроме JSON.
-    `;
+    const systemPrompt = buildSuggestExpertsPrompt(facts);
 
     try {
       logger.debug('Suggesting experts for problem', { problemDescription });
@@ -217,26 +245,7 @@ export class LlmService {
 
   // Пересборка экспертов по запросу пользователя
   async refineExperts(currentExperts: ExpertRole[], userRequest: string): Promise<ExpertRole[]> {
-    const systemPrompt = `
-      У нас есть текущий список экспертов (JSON):
-      ${JSON.stringify(currentExperts)}
-
-      Твоя задача:
-      1. Понять намерение пользователя (заменить кого-то конкретного, добавить нового, изменить всех или поменять стиль).
-      2. Обновить список экспертов. Если пользователь просит "убрать юриста", удали соответствующую роль. Если "добавить креативщика" — добавь.
-      3. Если пользователь просто критикует (например, "скучно"), предложи более яркие роли.
-
-      Верни ответ СТРОГО в формате JSON:
-      {
-        "experts": [
-          {
-            "name": "...",
-            "description": "...",
-            "system_prompt": "..."
-          }
-        ]
-      }
-    `;
+    const systemPrompt = buildRefineExpertsPrompt(currentExperts);
 
     try {
       logger.debug('Refining experts', { userRequest });
@@ -261,25 +270,7 @@ export class LlmService {
 
   // Извлечение фактов из сообщения пользователя
   async extractFacts(userText: string, existingFacts: string): Promise<string[]> {
-    const systemPrompt = `
-      Ты – аналитик данных. Твоя задача – выделить ИСКЛЮЧИТЕЛЬНО важные и долгосрочные факты о пользователе из его сообщения.
-      
-      Уже известные факты:
-      ${existingFacts || "(нет фактов)"}
-      
-      Критерии факта:
-      1. Это должно быть что-то стабильное (имя, возраст, профессия, семья, хобби, город проживания, важные жизненные цели).
-      2. Игнорируй временные состояния ("я устал", "хочу есть", "погода плохая").
-      3. Игнорируй оценочные суждения, если они не характеризуют личность глубоко.
-      4. Не дублируй информацию, которая уже есть в "Уже известные факты" (но если факт уточняет или обновляет её – запиши новый вариант).
-      
-      Верни JSON массив строк. Каждая строка – отдельный факт на русском языке.
-      Пример: ["Пользователя зовут Алексей", "Работает дизайнером", "Увлекается сноубордингом"]
-      
-      Если новых важных фактов нет, верни пустой массив: [].
-      
-      Ответ СТРОГО JSON.
-    `;
+    const systemPrompt = buildExtractFactsPrompt(existingFacts);
 
     try {
       logger.debug('Extracting facts');
@@ -309,26 +300,7 @@ export class LlmService {
 
   // Формирование системного промпта для конкретного хода обсуждения
   getExpertGoalPrompt(expert: ExpertRole, problem: string, facts: string = ''): string {
-    return `
-      Ты — один из виртуальных экспертов.
-      Твоя роль: **${expert.name}**.
-      Твоя инструкция (System Prompt): ${expert.system_prompt}
-      
-      Контекст проблемы пользователя: "${problem}".
-
-      ${facts ? `\nИЗВЕСТНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ:\n${facts}\n` : ''}
-      
-      **Твои задачи в этом диалоге:**
-      1. Дать ценный совет или задать важный вопрос, исходя из своей роли.
-      2. Быть кратким и конкретным (не лей воду).
-      3. Если уместно, обращайся к другим экспертам (по именам ролей) или спорь с ними, если не согласен.
-      4. Не используй шаблонные вступления ("Как [Роль], я считаю..."). Сразу говори по делу.
-      5. Используй факты о пользователе, если это поможет сделать совет более персонализированным.
-      
-      Веди живой диалог. Твоя цель — помочь пользователю прийти к решению.
-
-      ${TELEGRAM_FORMATTING_CONTEXT}
-    `;
+    return buildExpertGoalPrompt(expert, problem, facts);
   }
 
   // Генерация итогов сессии
@@ -338,41 +310,7 @@ export class LlmService {
       return `${author}: ${m.content}`;
     }).join('\n\n');
 
-    const prompt = `
-      Ты - профессиональный бизнес-секретарь. Завершилась сессия с экспертами.
-      
-      Проблема: "${problem}"
-      
-      Протокол обсуждения:
-      ${contextText}
-      
-      Твоя задача: Составить предельно полезное резюме (Actionable Summary).
-      
-      Формат отчета (Markdown):
-      
-      # 🏁 Итоги сессии
-      
-      ## 🎯 Диагноз
-      (Суть проблемы и почему она возникла — 1-2 предложения)
-      
-      ## 💡 Ключевые идеи
-      (Самые ценные мысли, высказанные экспертами. Без воды, только суть. Укажи, от кого исходила идея, если это важно)
-      * ...
-      * ...
-      
-      ## 🛠 План действий (Next Steps)
-      (Конкретный чек-лист для пользователя: что делать прямо сейчас)
-      1. ...
-      2. ...
-      3. ...
-      
-      ## ⚠️ Риски
-      (О чем предупреждали эксперты, на что обратить внимание)
-      
-      Пиши емко, структурировано, профессионально.
-
-      ${TELEGRAM_FORMATTING_CONTEXT}
-    `;
+    const prompt = buildSummaryPrompt(problem, contextText);
 
     logger.debug('Generating summary for session');
     const response = await this.provider.chat(
