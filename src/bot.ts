@@ -273,7 +273,8 @@ async function runDiscussionTurn(ctx: MyContext, sessionDb: Session, forceExpert
 bot.command('start', async (ctx) => {
   logger.info('Received /start command', { userId: ctx.from?.id });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   // 1. Проверяем и закрываем активную сессию, если есть
   const currentSession = db.getActiveSession(user.id);
@@ -297,7 +298,8 @@ bot.command('start', async (ctx) => {
 bot.command('experts', async (ctx) => {
   logger.info('Received /experts command', { userId: ctx.from?.id });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
   const sessionDb = db.getActiveSession(user.id);
 
   if (!sessionDb) return await ctx.reply("Нет активной сессии.");
@@ -325,7 +327,8 @@ bot.command('experts', async (ctx) => {
 bot.command('sessions', async (ctx) => {
   logger.info('Received /sessions command', { userId: ctx.from?.id });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   const sessions = db.getUserSessions(user.id, 10);
   if (sessions.length === 0) {
@@ -346,7 +349,8 @@ bot.command('sessions', async (ctx) => {
 bot.command('open', async (ctx) => {
   logger.info('Received /open command', { userId: ctx.from?.id, text: ctx.message?.text });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   const args = ctx.match;
   if (!args) {
@@ -436,7 +440,8 @@ bot.command('open', async (ctx) => {
 bot.command('summary', async (ctx) => {
   logger.info('Received /summary command', { userId: ctx.from?.id, text: ctx.message?.text });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   const args = ctx.match;
   if (!args) {
@@ -483,7 +488,8 @@ bot.command('summary', async (ctx) => {
 bot.command('facts', async (ctx) => {
   logger.info('Received /facts command', { userId: ctx.from?.id });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   const facts = db.getFacts(user.id);
   if (facts.length === 0) {
@@ -502,7 +508,8 @@ bot.command('facts', async (ctx) => {
 bot.command('forget', async (ctx) => {
   logger.info('Received /forget command', { userId: ctx.from?.id, text: ctx.message?.text });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   const args = ctx.match;
   if (!args) {
@@ -537,7 +544,8 @@ bot.command('forget', async (ctx) => {
 bot.callbackQuery("approve_experts", async (ctx) => {
   logger.info('Callback: approve_experts', { userId: ctx.from?.id });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
   const sessionDb = db.getActiveSession(user.id);
   if (!sessionDb) return await ctx.answerCallbackQuery("Нет активной сессии.");
 
@@ -572,7 +580,8 @@ bot.callbackQuery("approve_experts", async (ctx) => {
 bot.callbackQuery("regenerate_experts", async (ctx) => {
   logger.info('Callback: regenerate_experts');
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
   const sessionDb = db.getActiveSession(user.id);
   if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
 
@@ -604,7 +613,8 @@ bot.callbackQuery("edit_experts_hint", async (ctx) => {
 bot.callbackQuery("next_turn", async (ctx) => {
   logger.info('Callback: next_turn');
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
   const sessionDb = db.getActiveSession(user.id);
   if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
 
@@ -618,7 +628,8 @@ bot.callbackQuery("next_turn", async (ctx) => {
 bot.callbackQuery("finish_session", async (ctx) => {
   logger.info('Callback: finish_session');
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
   const sessionDb = db.getActiveSession(user.id);
   if (!sessionDb) return await ctx.answerCallbackQuery("Сессия уже завершена.");
 
@@ -684,7 +695,8 @@ bot.on("callback_query:data", async (ctx) => {
     if (isNaN(index)) return await ctx.answerCallbackQuery("Ошибка");
 
     if (!ctx.from) return;
-    const user = db.getUser(ctx.from.id)!;
+    const user = db.getUser(ctx.from.id);
+    if (!user) return;
     const sessionDb = db.getActiveSession(user.id);
     if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
 
@@ -701,7 +713,8 @@ bot.on("callback_query:data", async (ctx) => {
 bot.on(['message:text', 'message:voice'], async (ctx) => {
   logger.info('Message received', { type: ctx.message.text ? 'text' : 'voice', userId: ctx.from?.id });
   if (!ctx.from) return;
-  const user = db.getUser(ctx.from.id)!;
+  const user = db.getUser(ctx.from.id);
+  if (!user) return;
 
   let text = ctx.message.text;
 
