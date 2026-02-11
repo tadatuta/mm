@@ -564,7 +564,7 @@ bot.callbackQuery("approve_experts", async (ctx) => {
 
   try {
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
-  } catch { /* ignore */ }
+  } catch (e) { logger.debug('Suppressed error', e); }
 
   const firstExpertName = (sessionContext.experts && sessionContext.experts.length > 0)
     ? sessionContext.experts[0].name
@@ -620,7 +620,7 @@ bot.callbackQuery("next_turn", async (ctx) => {
 
   await ctx.answerCallbackQuery();
   // Удаляем кнопки у предыдущего сообщения
-  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch { /* ignore */ }
+  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { logger.debug('Suppressed error', e); }
 
   await runDiscussionTurn(ctx, sessionDb);
 });
@@ -634,7 +634,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
   if (!sessionDb) return await ctx.answerCallbackQuery("Сессия уже завершена.");
 
   await ctx.answerCallbackQuery();
-  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch { /* ignore */ }
+  try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { logger.debug('Suppressed error', e); }
 
   const loadingMsg = await ctx.reply("⏳ Эксперты подводят итоги и формируют протокол... Пожалуйста, подождите.");
 
@@ -651,7 +651,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
     db.updateSession(sessionDb.id, { status: 'completed' });
 
     // Удаляем сообщение о загрузке
-    try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
+    try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch (e) { logger.debug('Suppressed error', e); }
 
     // Отправляем итог
     const summaryChunks = splitMessage(sanitizeForTelegram(summary));
@@ -677,7 +677,7 @@ bot.callbackQuery("finish_session", async (ctx) => {
     logger.error('Error finishing session:', error);
 
     // Удаляем сообщение о загрузке
-    try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch { /* ignore */ }
+    try { await ctx.api.deleteMessage(ctx.chat!.id, loadingMsg.message_id); } catch (e) { logger.debug('Suppressed error', e); }
 
     // Сообщаем об ошибке и возвращаем кнопки
     await ctx.reply("Не удалось сформировать итоговый протокол. Пожалуйста, попробуйте еще раз.", {
@@ -701,7 +701,7 @@ bot.on("callback_query:data", async (ctx) => {
     if (!sessionDb) return await ctx.answerCallbackQuery("Сессия не найдена");
 
     await ctx.answerCallbackQuery();
-    try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch { /* ignore */ }
+    try { await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }); } catch (e) { logger.debug('Suppressed error', e); }
 
     await runDiscussionTurn(ctx, sessionDb, index);
   }
