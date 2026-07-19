@@ -6,8 +6,15 @@ if (!process.env.BOT_TOKEN) {
   throw new Error('BOT_TOKEN is not defined in .env');
 }
 
+const telegramApiRoot = (
+  process.env.TELEGRAM_API_ROOT || 'https://xn--g1aa2ef.xn--p1acf'
+).replace(/\/+$/, '');
+
 export const config = {
   botToken: process.env.BOT_TOKEN,
+  telegram: {
+    apiRoot: telegramApiRoot,
+  },
   prompts: {
     templatesPath: process.env.PROMPT_TEMPLATES_PATH,
   },

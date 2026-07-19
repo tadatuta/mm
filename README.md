@@ -31,11 +31,16 @@ Telegram-бот для персонального консультировани
    Создайте файл `.env` (на основе `.env.example`):
    ```env
    BOT_TOKEN=твой_токен_телеграм
+   TELEGRAM_API_ROOT=https://xn--g1aa2ef.xn--p1acf
    LLM_PROVIDER=openai
    OPENAI_API_KEY=твой_ключ_openai
    # опционально: override шаблонов промптов (JSON)
    PROMPT_TEMPLATES_PATH=./data/prompt-templates.override.json
    ```
+
+   `TELEGRAM_API_ROOT` задаёт корневой адрес прокси Telegram Bot API. Через него
+   проходят все вызовы бота, включая long polling и загрузку голосовых файлов.
+   Указывать `/bot` в конце адреса не нужно; завершающий `/` допускается.
 
    Для Gemini через Vertex AI:
    ```env

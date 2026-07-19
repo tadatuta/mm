@@ -19,7 +19,11 @@ import OpenAI from 'openai';
 // Расширяем контекст (если нужно будет в будущем)
 type MyContext = Context;
 
-const bot = new Bot<MyContext>(config.botToken);
+const bot = new Bot<MyContext>(config.botToken, {
+  client: {
+    apiRoot: config.telegram.apiRoot,
+  },
+});
 
 // Базовый обработчик ошибок
 bot.catch(async (err) => {
@@ -733,7 +737,7 @@ bot.on(['message:text', 'message:voice'], async (ctx) => {
       const path = file.file_path;
       if (!path) throw new Error("File path is missing");
 
-      const fileUrl = `https://api.telegram.org/file/bot${config.botToken}/${path}`;
+      const fileUrl = `${config.telegram.apiRoot}/file/bot${config.botToken}/${path}`;
       logger.debug(`Downloading voice message, file_path: ${path}`);
 
       const response = await axios.get(fileUrl, { responseType: 'arraybuffer' });
